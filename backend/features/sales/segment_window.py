@@ -7,12 +7,12 @@
 - **Окно, а не партии** (`SALES_SEGMENT_JUDGE_CONCURRENCY`, своя настройка продаж — общий
   `JUDGE_CONCURRENCY` у судьи доноров): до N сайтов разом, освободилось место — берётся
   следующий. Партия ждала самый медленный сайт (главная — до 12 с на попытку), и окно стояло.
-- **Чекпоинт** — каждые `BATCH` вердиктов одной транзакцией: полосы, вердикты и строка расхода
-  `sales_segment_judge` за их токены. Сессию трогает только сам проход, задачи окна — сеть.
-- **Потолок модели продаж** (`usage.ensure_llm_within_cap` со своим потолком продаж) — до первого
-  сайта и после каждого чекпоинта; выбран — новые сайты не берутся, начатые доходят, проход
-  останавливается словами (`JudgeTally.stopped`). Так же — у ключа модели нет кредитов
-  (`NO_CREDITS`): сайт без ответа не ложится «на проверку», а ждёт «Продолжить».
+- **Чекпоинт** — каждые `BATCH` вердиктов одной транзакцией: полосы и вердикты; строку расхода
+  пишет сам вызов модели (`post_chat`). Сессию трогает только сам проход, задачи окна — сеть.
+- **Потолок модели продаж** — проверка до первого сайта и после каждого чекпоинта
+  (`usage.ensure_llm_within_cap`) и отказ самого вызова (строгий потолок ядра, `_land`): новые
+  сайты не берутся, начатые доходят, проход встаёт словами (`JudgeTally.stopped`). Так же — нет
+  кредитов у ключа (`NO_CREDITS`): сайт без ответа не ложится «на проверку», а ждёт «Продолжить».
 - **Полоса ложится одной строкой UPDATE под условием** (`land`): решение человека, пришедшее
   посреди прохода, судья не переписывает. С полосой — слова, время и решавший судьи в своих
   колонках (`judge_reason`, `judged_at`, `judged_by`): решение человека затирает причину, время и
@@ -50,7 +50,6 @@ from backend.features.sales.hypothesis_countries import CountryPolicy
 from backend.features.sales.segment_cache import Known, cached, relabel, remember, verdict_row
 from backend.features.sales.segment_judge import (
     JUDGE_OFF,
-    OPERATION,
     PROMPT_VERSION,
     Said,
     SegmentClient,
@@ -96,8 +95,7 @@ class JudgeTally:
     #: вопроса цитате (сайт тогда «на проверку» и не в `unanswered`): доля за прогон — по ним.
     cut_off: int = 0
     unanswered_reason: str | None = None
-    #: Судья сказал «нет» — модель или язык сайта: в `enforce` отсечены, в наблюдении — в полосе
-    #: «судья отказал бы».
+    #: «Нет» судьи (модель или язык сайта): в `enforce` отсечены, в наблюдении — «судья отказал бы».
     would_cut: int = 0
     #: Упали мимо судьи (ошибка кода): остались неосуждёнными, следующий проход повторит.
     failed: int = 0
@@ -114,8 +112,7 @@ class JudgeTally:
 
     def as_dict(self) -> dict[str, Any]:
         return {
-            # Версия промпта прохода: токены на сайт в смете — из прогонов той же версии
-            # (`segment_history.tokens_per_site`).
+            # Версия промпта: токены на сайт в смете — из прогонов той же (`segment_history`).
             "prompt_version": PROMPT_VERSION,
             "judged": self.judged,
             "from_cache": self.from_cache,
@@ -450,7 +447,11 @@ class _Window:
                 await self._checkpoint()
 
     def _land(self, site: Site, task: asyncio.Task[Judged]) -> None:
-        if (error := task.exception()) is not None:
+        if isinstance(error := task.exception(), usage.LlmCapExceededError):
+            logger.warning("судья сегмента остановлен потолком модели", extra={"error": str(error)})
+            self.tally.stopped = str(error)  # сайт не судили: ждёт, новых окно не берёт
+            return
+        if error is not None:
             # Судья не та ступень, ради которой стоит терять оплаченную выдачу: кандидат
             # остаётся как был, следующий проход повторит его.
             logger.warning(
@@ -477,14 +478,13 @@ class _Window:
         self.landed += 1
 
     async def _checkpoint(self) -> None:
-        """Полосы, вердикты и строка расхода за токены с прошлого чекпоинта — одной транзакцией."""
+        """Полосы и вердикты с прошлого чекпоинта — одной транзакцией; строку расхода за токены пишет
+        сам вызов модели (`post_chat`)."""
         if not self.landed and self.tally.tokens == self.spent:
             return
         await self.sink.flush(self.session, self.ask.moment)
         await remember(self.session, self.rows)
         await relabel(self.session, self.relabeled)
-        if self.tally.tokens > self.spent:
-            usage.record(self.session, operation=OPERATION, units=self.tally.tokens - self.spent)
         await self.session.commit()
         self.rows, self.relabeled = [], []
         self.landed, self.spent, self.cap_checked = 0, self.tally.tokens, False

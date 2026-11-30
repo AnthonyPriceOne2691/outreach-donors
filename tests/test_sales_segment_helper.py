@@ -25,6 +25,7 @@ from backend.features.sales.segment_judge import segment_digest
 from backend.features.sales.segment_models import SalesSegmentHelpModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from tests.conftest import HoldBook
 
 #: Выдуманный ключ подставной модели: запрос с пустым ключом модель не собирает вовсе.
 MODEL_KEY = "k-test"  # pragma: allowlist secret
@@ -49,6 +50,13 @@ DRAFTS = {
     "ar": "مواقع شركات الشحن في دبي",
     "kk": "Алматыдағы мейрамханалар туралы сайттар",
 }
+
+
+@pytest.fixture(autouse=True)
+def bills_in_the_journal(model_holds: HoldBook, session: AsyncSession) -> None:
+    """Счета вызовов модели — и строками журнала теста, как их пишет учёт вызова на проде
+    (`post_chat`: резерв → факт); проверки расхода читают журнал."""
+    model_holds.into(session)
 
 
 def answer(body: Any, *, tokens: int = 1234) -> dict[str, Any]:

@@ -147,20 +147,21 @@ async def test_followups_are_written_with_the_first_letter_each_in_its_own_corri
     assert report.followups_template == 0
 
 
-async def test_the_letter_of_a_lead_costs_one_row_of_spend_with_its_followups(
+async def test_the_letter_of_a_lead_costs_a_row_per_call_with_its_followups(
     session: AsyncSession, world: w.World
 ) -> None:
-    """Расход письма лида — одной строкой: первое письмо и общий вызов добивок."""
+    """Расход письма лида — строкой на вызов (её пишет сам вызов модели): первое письмо и общий
+    вызов добивок; в отчёте сборки — их сумма."""
     await _chain(session, world)
     await w.lead(session, world.hypothesis_id, JANE)
 
-    report = await _build(session, world, Recorder(EVERY))
+    report = await _build(session, world, Recorder(EVERY, session=session))
 
     session.expire_all()
     rows = await session.scalars(
         select(UsageRecordModel.units).where(UsageRecordModel.operation == LETTER_REWRITE)
     )
-    assert list(rows) == [2 * TOKENS]
+    assert list(rows) == [TOKENS, TOKENS]
     assert report.tokens_spent == 2 * TOKENS
 
 
@@ -331,7 +332,7 @@ async def test_spend_cap_on_the_followups_stops_the_build_and_the_lead_waits_who
     await w.lead(session, world.hypothesis_id, JANE)
     await w.lead(session, world.hypothesis_id, "olga@beta.example.test", name="Olga Example")
     plan = {"intro": 1.0, "step2_pa": 1.0, "step3_pa": 1.0, "pa": 1.0}
-    model = Recorder(plan if calls > 1 else EVERY)
+    model = Recorder(plan if calls > 1 else EVERY, session=session)  # счёт вызова — в журнале
 
     report = await _build(session, world, model)
 

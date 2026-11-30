@@ -80,7 +80,6 @@ from backend.features.sales.no_draft import absent as agent_absent
 from backend.features.sales.referral import Referred, from_answer
 from backend.features.sales.reply_handoff import Ask, HandOver
 from backend.features.sales.reply_kind import (
-    OPERATION,
     PROMPT_VERSION,
     KindFound,
     SalesKind,
@@ -219,8 +218,6 @@ class SalesReplies:
         )
         if isinstance(found, Unanswered):
             return replace(self._unanswered(reply, found), **_forwarded(reply, again))
-        if found.tokens:
-            usage.record(self._session, operation=OPERATION, units=found.tokens)
         decision, referred = await self._follow(reply, found, decide(found, self._threshold))
         decision, no_draft = await self._no_draft(reply, found, decision)
         reply.model_parse = self._record(snapshot(found, model=self._classifier.model), decision)

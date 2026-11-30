@@ -25,8 +25,6 @@ from typing import Any
 import httpx
 import pytest
 from backend.config.judge import JudgeMode
-from backend.features.core.domain import UsageProvider
-from backend.features.core.models.ops import UsageRecordModel
 from backend.features.sales import segment_client as sc
 from backend.features.sales import segment_estimate as se
 from backend.features.sales import segment_judge as sj
@@ -51,8 +49,8 @@ from backend.features.sales.segment_text import (
 from backend.features.sales.segment_window import Judged, JudgeTally, count
 from backend.shared import quote as sq
 from scripts.eval_sales_segment_stats import cp_upper
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from tests.conftest import HoldBook
 from tests.segment_facts_fakes import SCOPE_BODY, decide_any, facts, is_scope
 from tests.test_sales_segment_judge import MODEL_KEY, client
 from tests.test_sales_segment_judging import candidates
@@ -298,7 +296,9 @@ class Twice:
         return reply(request, (self.second if again else self.first)[host], 450, 50)
 
 
-async def test_the_pass_counts_second_questions_and_their_tokens(session: AsyncSession) -> None:
+async def test_the_pass_counts_second_questions_and_their_tokens(
+    session: AsyncSession, model_holds: HoldBook
+) -> None:
     owner = await hypothesis(session)
     run = await make_run(session, owner)
     held, lost = "kebap-sample.com.tr", "dental-sample.am"
@@ -321,13 +321,7 @@ async def test_the_pass_counts_second_questions_and_their_tokens(session: AsyncS
     assert (tally.quote_retried, tally.quote_retry_held) == (2, 1)
     assert sorted(model.asked) == sorted([(held, False), (held, True), (lost, False), (lost, True)])
     assert (tally.tokens, tally.prompt_tokens, tally.completion_tokens) == (4 * 500, 1800, 200)
-    spent = await session.scalars(
-        select(UsageRecordModel.units).where(
-            UsageRecordModel.operation == sj.OPERATION,
-            UsageRecordModel.provider == UsageProvider.LLM,
-        )
-    )
-    assert sum(units or 0 for units in spent.all()) == 4 * 500  # оба вызова — в расходе
+    assert model_holds.spent(sj.OPERATION) == 4 * 500  # оба вызова — в расходе
     assert (shop.lane, clinic.lane) == (Lane.ACCEPT, Lane.REVIEW)
     assert clinic.reason == made_up("Ատամնաբուժական կլինիկա Երևանում")
     report = tally.as_dict()
