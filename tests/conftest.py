@@ -62,6 +62,7 @@ from backend.features.core.domain import (
 from backend.features.core.models.access import UserModel
 from backend.features.core.models.domain import DomainModel
 from backend.features.core.models.donor import ContactModel, DonorModel
+from backend.features.core.models.ops import USAGE_FACT, UsageRecordModel
 from backend.features.core.models.outreach import SenderModel
 from backend.features.letters import recipient_dns
 from backend.features.ops import funds_watch, hunter_watch, key_watch, model_watch, silence
@@ -818,20 +819,30 @@ def model_marks(monkeypatch: pytest.MonkeyPatch) -> MarkStore:
 class HoldBook:
     """Учёт резервов вызовов модели в памяти теста (`shared/llm_spend.py`): резерв, расчёт и что
     осталось. Операция резерва проверяется, как у ядра (`core/usage_holds.LEDGER`): только операция
-    модели — иначе место вызова с опечаткой прошло бы тесты и упало бы на проде."""
+    модели — иначе место вызова с опечаткой прошло бы тесты и упало бы на проде. Этап области
+    вызова — тоже (`Stage`). Строгий потолок здесь не судится: его тест — `test_model_holds.py`
+    на базе; `refuse` — отказ потолка, как у ядра."""
 
     def __init__(self) -> None:
         self.holds: dict[int, llm_spend.Hold] = {}
         self.states: dict[int, str] = {}
+        self.tokens: dict[int, int] = {}
         self.down = False
+        self.refuse: str | None = None
 
     async def reserve(self, hold: llm_spend.Hold) -> int:
         if self.down:
             raise ConnectionRefusedError("выдуманная база учёта не отвечает")
         assert usage.OPERATION_PROVIDERS.get(hold.operation) is UsageProvider.LLM, hold.operation
+        assert hold.stage is None or Stage(hold.stage), hold.stage
+        if self.refuse is not None:
+            raise usage.LlmCapExceededError(self.refuse)
         number = len(self.holds) + 1
         self.holds[number], self.states[number] = hold, "reserved"
         return number
+
+    async def fact(self, hold_id: int, tokens: int) -> None:
+        self.states[hold_id], self.tokens[hold_id] = "fact", tokens
 
     async def release(self, hold_id: int) -> None:
         self.states[hold_id] = "released"
@@ -845,6 +856,18 @@ class HoldBook:
     def open(self) -> list[llm_spend.Hold]:
         return [self.holds[n] for n, state in self.states.items() if state == "reserved"]
 
+    def facts(self) -> list[tuple[str, int, int | None, str | None]]:
+        """Счета вызовов: операция, токены ответа, прогон и этап области вызова."""
+        return [
+            (hold.operation, self.tokens[n], hold.run_id, hold.stage)
+            for n, hold in self.holds.items()
+            if self.states[n] == "fact"
+        ]
+
+    def spent(self, operation: str | None = None) -> int:
+        """Токены счетов вызовов — всех или одной операции."""
+        return sum(tokens for name, tokens, *_ in self.facts() if operation in (None, name))
+
 
 @pytest.fixture(autouse=True)
 def model_holds(monkeypatch: pytest.MonkeyPatch) -> HoldBook:
@@ -854,6 +877,36 @@ def model_holds(monkeypatch: pytest.MonkeyPatch) -> HoldBook:
     book = HoldBook()
     monkeypatch.setattr(llm_spend, "_ledger", [book])
     return book
+
+
+def _model_row_outside_the_call(operation: str, units: int | None) -> None:
+    raise usage.ModelRowOutsideCallError(
+        f"токены модели «{operation}» ({units}) пишет учёт в самом вызове (`shared/llm.post_chat`): "
+        "строка мимо него удвоила бы расход. Посев теста потолков — `model_fact`."
+    )
+
+
+@pytest.fixture(autouse=True)
+def _no_model_row_outside_the_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Сторож двойного счёта (30.11.2026): место, которое пишет токены модели само
+    (`usage.record` с операцией модели), — ошибка теста, а не строка журнала, как на проде."""
+    monkeypatch.setattr(usage, "_outside_the_call", _model_row_outside_the_call)
+
+
+def model_fact(
+    session: AsyncSession,
+    *,
+    operation: str,
+    tokens: int,
+    run_id: int | None = None,
+    stage: Stage | None = None,
+    state: str = USAGE_FACT,
+) -> UsageRecordModel:
+    """Посев теста: строка расхода модели, какую пишет учёт в самом вызове (`usage.model_row`) —
+    счёт, а со `state` резерв или оценка. Фиксирует тест."""
+    return usage.model_row(
+        session, operation=operation, tokens=tokens, run_id=run_id, stage=stage, state=state
+    )
 
 
 class LostBook:
