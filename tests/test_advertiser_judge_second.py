@@ -308,7 +308,7 @@ async def test_the_outcome_lands_in_the_first_row_and_changes_the_advice(
     assert (second.advice, second.rule, second.tokens) == ("write", "promoted", 300)
     assert not set(SECOND_KEYS) & set(second.facts)
     assert (report.tokens, report.advice) == (400, {"write": 1})
-    assert [row.units for row in await _spend(session)] == [100, 300]
+    assert [tokens for tokens, _ in await _spend(session)] == [100, 300]
 
     candidate = await session.get(CandidateModel, candidate_id)
     assert candidate is not None
@@ -377,7 +377,7 @@ async def test_the_same_text_is_not_paid_twice_by_the_second_model(session: Asyn
     # Страница открыта заново, текст тот же: обе модели ответили из кэша, платить не за что.
     assert models.calls == (1, 1)
     assert (report.tokens, report.cached, report.second.cached) == (0, 1, 1)
-    assert [row.units for row in await _spend(session)] == [100, 300]
+    assert [tokens for tokens, _ in await _spend(session)] == [100, 300]
     first = (await _rows(session))[(SAMPLE[0], FIRST)]
     assert (first.advice, first.rule, first.facts["second_model"]) == ("write", SECOND_RULE, SECOND)
 
@@ -663,7 +663,7 @@ async def test_a_second_model_without_facts_leaves_the_pair_waiting(session: Asy
     report = await _run(session, models)
 
     assert (report.advice, report.tokens, report.second.silent) == ({"unclear": 1}, 150, 1)
-    assert [row.units for row in await _spend(session)] == [100, 50]
+    assert [tokens for tokens, _ in await _spend(session)] == [100, 50]
     assert "второй круг без ответа модели: 1 — спросит следующий проход" in report_lines(report)
     assert [row.model for row in await _judgements(session)] == [FIRST]
     plan = await plan_pass(session)

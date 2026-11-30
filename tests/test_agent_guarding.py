@@ -23,6 +23,7 @@ from backend.features.core.models.ops import UsageRecordModel
 from backend.features.core.models.outreach import ReplyModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from tests.conftest import billed
 from tests.test_agent_drafting import agent_on, donors_with, reply, stored
 from tests.test_replies_inbox import sent
 
@@ -42,6 +43,7 @@ class Rewriting:
     async def write(self, request: Request) -> Written:
         self.seen.append(request)
         body = f"Draft {len(self.seen)}"
+        await billed("agent_draft", 40)  # счёт вызова — как у настоящего (`post_chat`)
         return Written(body=body, needs_human=self.needs_human, reason=None, tokens=40)
 
 

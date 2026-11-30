@@ -250,8 +250,10 @@ class TestBuildingTheQueue:
         assert "Good afternoon to you," in (letter.body or "")
 
     async def test_tokens_land_in_the_spending_table(
-        self, session: AsyncSession, filled_legal: None
+        self, session: AsyncSession, filled_legal: None, model_holds: HoldBook
     ) -> None:
+        """Строку пишет учёт в самом вызове (здесь — учёт теста в базу теста), сборка — нет."""
+        model_holds.into(session)
         await make_donor(session, "one.example.test", email="info@one.example.test")
 
         await _build(session)

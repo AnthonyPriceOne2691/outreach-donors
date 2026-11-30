@@ -14,7 +14,6 @@ from decimal import Decimal
 import pytest
 from backend.features.agent import drafting
 from backend.features.agent.stages import AGENT_STAGES
-from backend.features.agent.writer import Request, Written
 from backend.features.contacts.ladder import LadderResult
 from backend.features.contacts.refind import NamedDomains
 from backend.features.contacts.repository import ContactRepository
@@ -28,8 +27,8 @@ from backend.features.replies.pipeline import Inbox, Parser
 from backend.features.sales.segment_queue import SegmentContactQueue
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.conftest import HoldBook, billed, make_donor
-from tests.test_agent_drafting import FakeWriter, agent_on, reply
+from tests.conftest import HoldBook, make_donor
+from tests.test_agent_drafting import BilledWriter, agent_on, reply
 from tests.test_contacts_no_answer import Paid, _mx_is_fine
 from tests.test_contacts_usage import _search
 from tests.test_letters_queue import _build
@@ -122,21 +121,13 @@ async def test_reply_parse_is_written_with_the_stage_of_the_campaign(
     assert await _stages(session, "reply_parse") == []
 
 
-class _BilledWriter(FakeWriter):
-    """Агент на месте модели — со счётом вызова, как у настоящего (`shared/llm.post_chat`)."""
-
-    async def write(self, request: Request) -> Written:
-        await billed(AGENT_STAGES[Stage.DONORS].usage_operation, self.written.tokens)
-        return await super().write(request)
-
-
 async def test_agent_draft_is_written_with_the_stage_of_the_conversation(
     session: AsyncSession, reply: ReplyModel, model_holds: HoldBook
 ) -> None:
     """Черновик агента — этапом переписки: черновик рекламодателю — расход Этапа 2."""
     await agent_on(session)
 
-    await drafting.draft_answer(session, _BilledWriter(), reply.id)
+    await drafting.draft_answer(session, BilledWriter(), reply.id)
 
     operation = AGENT_STAGES[Stage.DONORS].usage_operation
     assert _billed(model_holds, operation) == [Stage.DONORS]

@@ -29,6 +29,7 @@ from backend.workers import contact_jobs
 from sqlalchemy import func, select, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from tests.conftest import HoldBook, billed
 from tests.migration_helpers import columns_down_and_up
 
 pytestmark = pytest.mark.asyncio
@@ -46,6 +47,7 @@ class FakeRewriter:
 
     async def rewrite(self, _rendered: object, about: object) -> RewriteResult:
         self.about.append(about)
+        await billed("letter_rewrite", self.tokens)  # счёт вызова — как у настоящего (`post_chat`)
         return RewriteResult(zones=dict(self.zones), tokens_spent=self.tokens)
 
     async def aclose(self) -> None:
@@ -97,8 +99,9 @@ async def _accepted_in_run(session: AsyncSession, donor_id: int, country: str) -
 
 
 async def test_letter_is_the_donor_first_letter_and_is_kept(
-    session: AsyncSession, filled_legal: None
+    session: AsyncSession, filled_legal: None, model_holds: HoldBook
 ) -> None:
+    model_holds.into(session)  # счёт пишет сам вызов — здесь учёт теста строкой в базу
     donor_id = await _form_donor(session)
     await _accepted_in_run(session, donor_id, "DE")
     rewriter = FakeRewriter()

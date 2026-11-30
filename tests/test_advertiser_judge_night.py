@@ -26,7 +26,6 @@ from backend.features.core.models.advertiser import (
     JudgeNightModel,
 )
 from backend.features.core.models.crawl import CrawlNightModel
-from backend.features.core.usage import record
 from backend.features.crawl import (
     judge_apply,
     judge_bands,
@@ -44,6 +43,7 @@ from backend.features.crawl.night import NIGHT_BY, NightStatus
 from sqlalchemy import select, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from tests.conftest import spent_row
 from tests.migration_helpers import load_migration
 from tests.stage2_rows import crawled, promoted, scored
 from tests.test_advertiser_judge_apply import disputed, judged
@@ -368,7 +368,7 @@ async def test_a_spent_cap_stops_the_judging_in_words_and_the_judged_are_still_a
 ) -> None:
     monkeypatch.setattr(llm_cfg, "ADVERTISER_JUDGE_DAILY_TOKEN_CAP", 100)
     await disputed(session, ("judged.example.test", "skip"), ("new.example.test", None))
-    record(session, operation=JUDGE_OPERATION, units=150)
+    spent_row(session, operation=JUDGE_OPERATION, units=150)
     await _on(session, Band.SKIP)
     queue = FakePass()
 

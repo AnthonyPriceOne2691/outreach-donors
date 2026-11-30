@@ -30,7 +30,7 @@ from httpx import AsyncClient
 from sqlalchemy import select, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.conftest import bearer
+from tests.conftest import bearer, spent_row
 from tests.migration_helpers import columns_down_and_up, load_migration
 
 MIGRATION = "444de76032e8_usage_stage.py"
@@ -54,7 +54,7 @@ class TestStageOfRecord:
     async def test_operation_with_one_stage_names_it_itself(
         self, session: AsyncSession, operation: str, stage: Stage
     ) -> None:
-        row = usage.record(session, operation=operation, units=1)
+        row = spent_row(session, operation=operation, units=1)
 
         assert row.stage is stage
 
@@ -66,7 +66,7 @@ class TestStageOfRecord:
     ) -> None:
         """Метрики доменов делят прогон Этапа 1 и DR кандидатов Этапа 2: догадка «доноры»
         разошлась бы со счётом молча. Отправка письма — общая на все этапы нарочно."""
-        row = usage.record(session, operation=operation, units=1)
+        row = spent_row(session, operation=operation, units=1)
 
         assert row.stage is None
 
