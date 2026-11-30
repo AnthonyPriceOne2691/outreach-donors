@@ -3,7 +3,8 @@
 Вынесено из адаптера (`dataforseo.py`), когда к отложенной очереди прибавились
 приоритетная и синхронный запрос (14.10.2026): разбор ответов у всех трёх режимов
 один, а запросы и ожидание — свои. Здесь — то, что читает ответ провайдера и
-ничего не спрашивает у сети.
+ничего не спрашивает у сети; потерянную платную постановку оценивает в расход
+(`estimate_lost`).
 """
 
 from __future__ import annotations
@@ -13,8 +14,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
+import httpx
+
+from backend.features.core import usage_holds
 from backend.features.serp.google_redirect import destination
 from backend.features.serp.protocol import SerpProgress, SerpResult, SerpWatch
+from backend.shared.net.retry import maybe_delivered, reason_of, unsent, unstarted
 
 logger = logging.getLogger(__name__)
 
@@ -35,13 +40,65 @@ RANK_FROM_CRAWL_START = True
 
 class SerpError(RuntimeError):
     """Провайдер выдачи отказал или ответил непонятным. `permanent` — повтор
-    не поможет (ключ, права, страна); без признака — временный сбой."""
+    не поможет (ключ, права, страна); без признака — временный сбой. `lost` —
+    платная постановка могла дойти и быть оплачена, а ответа нет: адаптер пишет
+    оценку (`estimate_lost`) и постановку не повторяет."""
 
     permanent: bool = False
 
-    def __init__(self, message: str, *, permanent: bool = False) -> None:
+    def __init__(self, message: str, *, permanent: bool = False, lost: bool = False) -> None:
         super().__init__(message)
         self.permanent = permanent or type(self).permanent
+        self.lost = lost
+
+
+def unreached(exc: httpx.HTTPError, *, paid: bool) -> SerpError:
+    """Ответа нет — `SerpError` словами. Несобранный запрос постоянен: повтор соберёт его так
+    же. Платная постановка после возможной доставки (обрыв, таймаут чтения) — `lost`."""
+    return SerpError(
+        f"Провайдер выдачи недоступен: {reason_of(exc)}",
+        permanent=unsent(exc),
+        lost=paid and maybe_delivered(exc),
+    )
+
+
+def checked(response: httpx.Response, *, paid: bool) -> dict[str, Any]:
+    """Тело ответа провайдера — или `SerpError` словами. `paid` — платная постановка:
+    исход, после которого задачи могли быть созданы и оплачены, помечается `lost`, —
+    5xx, кроме «занят, не начинал» (`net.retry.unstarted`), и тело, которое не разобрать.
+    Отказ провайдера кодом в теле — до работы, денег не берёт."""
+    status = response.status_code
+    if status >= 400:
+        # 429 и 503 сюда доходят, уже исчерпав повторы, а 5xx постановки — сразу, без
+        # повтора; всё это временно. Прочие 4xx (ключ, права, деньги на счёте, неверный
+        # запрос) повтором не лечатся.
+        raise SerpError(
+            f"Провайдер выдачи ответил {status}: {response.text[:200]}",
+            permanent=status < 500 and status not in (408, 429),
+            lost=paid and status >= 500 and not unstarted(response),
+        )
+    try:
+        body = response.json()
+    except ValueError as exc:
+        raise SerpError(
+            f"Ответ провайдера не разобран как JSON: {response.text[:200]!r}", lost=paid
+        ) from exc
+    if not isinstance(body, dict):
+        raise SerpError(f"Ждали объект, пришло {type(body).__name__}", lost=paid)
+    if body.get("status_code") not in (TASK_OK, None):
+        raise SerpError(
+            f"Провайдер отказал: {body.get('status_code')} {body.get('status_message')}"
+        )
+    return body
+
+
+async def estimate_lost(watch: SerpWatch, *, operation: str, usd: float) -> None:
+    """Платная постановка без ответа (`SerpError.lost`): провайдер мог создать задачи и взять
+    деньги, а цены в ответе нет. Оценка по цене сметы — в `watch.lost_usd` до подъёма ошибки
+    (отчёт вызывающего читает её в пути сбоя) и строкой `estimated` своей фиксацией. В `spent`
+    адаптера её нет: вызывающий записал бы её второй раз фактом (30.11.2026)."""
+    watch.lost_usd += usd
+    await usage_holds.estimate(operation=operation, amount_usd=usd, topic="выдача")
 
 
 def rank_shift(skipped: int) -> int:

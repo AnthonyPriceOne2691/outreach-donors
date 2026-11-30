@@ -41,7 +41,14 @@ import httpx
 from backend.config import contacts as cfg
 from backend.features.contacts.quality import Candidate
 from backend.features.core.domain import ContactSource, ContactStatus
-from backend.shared.net.retry import link_words, reason_of, unsent, unstarted, with_retries
+from backend.shared.net.retry import (
+    link_words,
+    maybe_delivered,
+    reason_of,
+    unsent,
+    unstarted,
+    with_retries,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +91,12 @@ ACCOUNT_CLOSED = "учётка закрыта"
 
 class ProviderError(RuntimeError):
     """Сервис не ответил или ответил непонятным. Домен можно повторить."""
+
+
+class ProviderLostError(ProviderError):
+    """Ответ на платный поиск потерян после возможной доставки (обрыв, таймаут чтения): сервис
+    мог списать кредит, а ответа нет. Не отказ сервиса — ступень считает запрос оплаченным, и
+    расход пишет его оценкой (`search._record_paid`, 30.11.2026). Без повтора: он купил бы снова."""
 
 
 class ProviderQuotaError(ProviderError):
@@ -337,7 +350,9 @@ class HunterProvider:
         self._client = client
         self._api_key = api_key if api_key is not None else cfg.HUNTER_API_KEY
 
-    async def _call(self, path: str, params: dict[str, Any]) -> dict[str, Any]:
+    async def _call(
+        self, path: str, params: dict[str, Any], *, paid: bool = False
+    ) -> dict[str, Any]:
         if not self._api_key:
             raise ProviderError(
                 "ключ платного сервиса не задан — заполнить CONTACTS_HUNTER_API_KEY "
@@ -360,8 +375,10 @@ class HunterProvider:
                 retry_when=transient,
             )
         except httpx.HTTPError as exc:
-            # Без цепочки у несобранного запроса: в тексте исключения ключ.
-            error = ProviderError(f"{link_words(exc)}: {reason_of(exc)}")
+            # Без цепочки у несобранного запроса: в тексте исключения ключ. Платный поиск после
+            # возможной доставки — свой тип: ступень считает его оплаченным (`ProviderLostError`).
+            kind = ProviderLostError if paid and maybe_delivered(exc) else ProviderError
+            error = kind(f"{link_words(exc)}: {reason_of(exc)}")
             raise error from None if unsent(exc) else exc
 
         if response.status_code == httpx.codes.UNAUTHORIZED:
@@ -404,7 +421,7 @@ class HunterProvider:
         return parse_account(await self._call("/account", {}))
 
     async def find_emails(self, host: str) -> list[Candidate]:
-        data = await self._call("/domain-search", {"domain": host, "limit": 10})
+        data = await self._call("/domain-search", {"domain": host, "limit": 10}, paid=True)
 
         rows = data.get("emails")
         if not isinstance(rows, list):
