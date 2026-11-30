@@ -8,6 +8,7 @@ from backend.features.runs.exclusions import NOT_WRITING_WORDS, by_name
 from backend.features.sales.hypothesis_countries import CountryPolicy
 from backend.features.sales.segment_client import (
     CUT_OFF,
+    OPERATION,
     PROMPT_PATH,
     PROMPT_VERSION,
     REASONING_EFFORT,
@@ -107,9 +108,6 @@ __all__ = [
     "spent_of",
     "user_message",
 ]
-
-#: Операция журнала расхода (`core/usage.OPERATION_PROVIDERS`); её считает потолок продаж.
-OPERATION = "sales_segment_judge"
 
 
 def segment_digest(description: str) -> str:

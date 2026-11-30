@@ -325,11 +325,29 @@ async def test_an_answer_of_a_site_begun_earlier_opens_the_pass_again(
     flex = segment_tier.FlexPass()
     async with httpx.AsyncClient() as http:
         slow = asyncio.create_task(
-            flex.post(http, api_key=MODEL_KEY, payload={"site": "slow"}, topic="тест")
+            flex.post(
+                http,
+                api_key=MODEL_KEY,
+                payload={"site": "slow"},
+                topic="тест",
+                operation=segment_client.OPERATION,
+            )
         )
         await asyncio.sleep(0)
-        refused = await flex.post(http, api_key=MODEL_KEY, payload={"site": "busy"}, topic="тест")
-        held = await flex.post(http, api_key=MODEL_KEY, payload={"site": "next"}, topic="тест")
+        refused = await flex.post(
+            http,
+            api_key=MODEL_KEY,
+            payload={"site": "busy"},
+            topic="тест",
+            operation=segment_client.OPERATION,
+        )
+        held = await flex.post(
+            http,
+            api_key=MODEL_KEY,
+            payload={"site": "next"},
+            topic="тест",
+            operation=segment_client.OPERATION,
+        )
         gave_up = flex.gave_up
         release.set()
         answered = await slow

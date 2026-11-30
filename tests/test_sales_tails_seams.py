@@ -180,6 +180,7 @@ async def test_an_address_left_after_masking_never_reaches_the_model(
         user="Пишите Джейн напрямую: jane@acme.example.test",
         model="gpt-4.1-mini",
         topic=situation.TOPIC,
+        operation=situation.OPERATION,
     )
 
     assert model.sent == {"situation": []}, "запрос с адресом ушёл в модель"

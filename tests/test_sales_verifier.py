@@ -288,16 +288,27 @@ async def test_429_with_a_quota_or_closed_account_marker_is_asked_once(
     assert (len(seen), pauses) == (1, [])
 
 
-@pytest.mark.parametrize(
-    "first", [httpx.Response(503, text="<html>упал</html>"), httpx.ReadTimeout("долго")]
-)
 async def test_one_temporary_failure_is_retried_and_the_verdict_comes(
-    pauses: list[float], first: httpx.Response | Exception
+    pauses: list[float],
 ) -> None:
-    handler, seen = _script(first, VALID)
+    handler, seen = _script(httpx.Response(503, text="<html>упал</html>"), VALID)
 
     assert await _verify(handler) == Verdict("valid", 97, units=1)
     assert (len(seen), len(pauses)) == (2, 1)
+
+
+async def test_a_paid_check_that_may_have_reached_hunter_is_not_repeated_blindly(
+    pauses: list[float],
+) -> None:
+    """Таймаут чтения: запрос мог дойти, и проверка адреса уже оплачена. Вслепую не повторяем —
+    правило повторов (`net/retry.unpaid`, слово владельца 30.11.2026): отказ словами, один
+    запрос и ни одной паузы."""
+    handler, seen = _script(httpx.ReadTimeout("долго"), VALID)
+
+    with pytest.raises(ProviderError, match="ReadTimeout"):
+        await _verify(handler)
+
+    assert (len(seen), pauses) == (1, [])
 
 
 @pytest.mark.parametrize(

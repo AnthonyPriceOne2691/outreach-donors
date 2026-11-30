@@ -31,6 +31,7 @@ from backend.config.startup_checks import check_storage
 from backend.features.letters.rewrite import RewriteClient
 from backend.features.runs.failures import described, is_permanent
 from backend.features.sales import queue
+from backend.features.sales.usage_cap import LETTER_REWRITE
 from backend.shared.logs import setup_logging
 from backend.shared.queue import remember_job_error, sales_queue, with_retries
 
@@ -67,7 +68,7 @@ async def run_build(
 ) -> dict[str, Any]:
     """Одна сборка: своя сессия и свой клиент модели на задачу. `leads` — только этим лидам."""
     engine = create_async_engine(storage.DSN)
-    rewriter = RewriteClient()
+    rewriter = RewriteClient(operation=LETTER_REWRITE)  # резерв — в части продаж
     try:
         async with async_sessionmaker(engine, expire_on_commit=False)() as session:
             build = partial(
