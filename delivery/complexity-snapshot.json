@@ -1222,9 +1222,9 @@
       "worst": "—"
     },
     "backend/features/contacts/address_check.py": {
-      "lines": 330,
-      "complexity": 16,
-      "worst": "check:244"
+      "lines": 338,
+      "complexity": 17,
+      "worst": "check:246"
     },
     "backend/features/contacts/attempts.py": {
       "lines": 260,
@@ -1392,9 +1392,9 @@
       "worst": "received:119"
     },
     "backend/features/contacts/verifier.py": {
-      "lines": 189,
+      "lines": 200,
       "complexity": 9,
-      "worst": "verify:107"
+      "worst": "verify:115"
     },
     "backend/features/core/__init__.py": {
       "lines": 1,
