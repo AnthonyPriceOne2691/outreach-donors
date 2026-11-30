@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Sequence
+from collections.abc import Awaitable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -36,7 +36,6 @@ from sqlalchemy import and_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.config import outreach as outreach_cfg
-from backend.features.core import usage
 from backend.features.core.domain import MessageStatus, Stage
 from backend.features.core.models.domain import DomainModel
 from backend.features.core.models.outreach import CampaignModel, MessageModel
@@ -50,6 +49,7 @@ from backend.features.letters.repository import LetterRepository, QueuedLetter
 from backend.features.letters.rewrite import Personalization, RewriteClient, RewriteResult
 from backend.features.letters.template import Template, of_campaign
 from backend.features.letters.uniqueness import corridor_verdict
+from backend.shared import llm_spend
 from backend.shared.llm import NO_CREDITS_WORDS
 
 logger = logging.getLogger(__name__)
@@ -74,6 +74,13 @@ SAME_TEXT = "модель вернула текст шаблона"
 #: Отказ до задачи — у кнопки. Очередь, которая уходит сама, — не отказ: проход автоотправки
 #: шаблонное письмо не шлёт (`batch._sendable`), а переписанное уходит дальше само.
 NOTHING = "Шаблонных писем в этой очереди нет — переписывать нечего"
+
+
+async def _in_stage(stage: Stage, call: Awaitable[RewriteResult]) -> RewriteResult:
+    """Переписывание письма — этапом письма в счёте вызова модели: его пишет сам вызов
+    (`shared/llm.post_chat`, область `llm_spend.scope`), каждый в своей задаче `gather`."""
+    with llm_spend.scope(stage=stage):
+        return await call
 
 
 def rewritable_stage(stage: Stage) -> Stage:
@@ -236,7 +243,10 @@ class QueueRewriter:
             else:
                 ready.append((letter, rendered))
         outcomes = await asyncio.gather(
-            *(self._rewriter.rewrite(r, self._about(letter, request)) for letter, r in ready),
+            *(
+                _in_stage(letter.stage, self._rewriter.rewrite(r, self._about(letter, request)))
+                for letter, r in ready
+            ),
             return_exceptions=True,
         )
         fallen = [outcome for outcome in outcomes if isinstance(outcome, BaseException)]
@@ -313,14 +323,7 @@ class QueueRewriter:
             _count(report.notes, note)
             if note == NO_CREDITS_WORDS:
                 report.stopped = note
-        if rewritten.tokens_spent:
-            usage.record(
-                self._session,
-                operation=OPERATION,
-                units=rewritten.tokens_spent,
-                stage=letter.stage,
-            )
-            report.tokens_spent += rewritten.tokens_spent
+        report.tokens_spent += rewritten.tokens_spent
         finished = finish(rendered, rewritten, seed=letter.message.domain_id)
         if finished.uniqueness <= 0:
             # Модель отказала или вернула шаблон: письмо как было, причина — её словами.

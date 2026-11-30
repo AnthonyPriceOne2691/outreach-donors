@@ -32,6 +32,7 @@ import subprocess
 import sys
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -893,6 +894,33 @@ def _no_model_row_outside_the_call(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(usage, "_outside_the_call", _model_row_outside_the_call)
 
 
+def held() -> HoldBook:
+    """Учёт вызовов модели этого теста (автофикстура `model_holds`) — помощникам, которым
+    фикстуру не передать."""
+    book = llm_spend._ledger[0]
+    assert isinstance(book, HoldBook), book
+    return book
+
+
+async def billed(operation: str, tokens: int) -> None:
+    """Счёт вызова модели — как его пишет `shared/llm.post_chat`: резерв и счёт в учёт теста
+    (`HoldBook`) с областью вызова (`llm_spend.scope`). Подделка модели, которая не ходит в HTTP,
+    зовёт это вместо вызова — тогда тест видит счёт с прогоном и этапом места вызова."""
+    area = llm_spend.current()
+    hold = llm_spend.Hold(
+        call_id="od-" + "f" * 32,
+        model="fake",
+        operation=operation,
+        tokens=tokens,
+        topic="подделка модели",
+        deadline_sec=60.0,
+        run_id=area.run_id,
+        stage=area.stage,
+    )
+    ticket = await llm_spend.reserve(hold)
+    await llm_spend.fact(ticket, tokens)
+
+
 def model_fact(
     session: AsyncSession,
     *,
@@ -906,6 +934,26 @@ def model_fact(
     счёт, а со `state` резерв или оценка. Фиксирует тест."""
     return usage.model_row(
         session, operation=operation, tokens=tokens, run_id=run_id, stage=stage, state=state
+    )
+
+
+def spent_row(
+    session: AsyncSession,
+    *,
+    operation: str,
+    units: int | None = None,
+    amount_usd: Decimal | float | None = None,
+    run_id: int | None = None,
+    stage: Stage | None = None,
+) -> UsageRecordModel:
+    """Посев теста строкой расхода любой операции — замена `usage.record` в посеве: операция
+    модели — как её пишет учёт вызова (`model_fact`), прочие — `usage.record`. Фиксирует тест."""
+    if usage.OPERATION_PROVIDERS.get(operation) is UsageProvider.LLM:
+        return model_fact(
+            session, operation=operation, tokens=units or 0, run_id=run_id, stage=stage
+        )
+    return usage.record(
+        session, operation=operation, units=units, amount_usd=amount_usd, run_id=run_id, stage=stage
     )
 
 

@@ -19,10 +19,11 @@ import pytest
 from backend.cli import advertiser_judge as cli
 from backend.config import crawl as crawl_cfg
 from backend.config import llm as llm_cfg
-from backend.features.core.domain import CrawlOutcome, StopReason, UsageProvider, Verdict
+from backend.features.core import usage
+from backend.features.core.domain import CrawlOutcome, Stage, StopReason, Verdict
 from backend.features.core.models.advertiser import AdvertiserJudgementModel, CandidateModel
 from backend.features.core.models.ops import UsageRecordModel
-from backend.features.core.usage import LlmCapExceededError, record
+from backend.features.core.usage import LlmCapExceededError
 from backend.features.crawl import judge_pass
 from backend.features.crawl.judge_pass import (
     FALLBACK_TOKENS,
@@ -38,8 +39,9 @@ from backend.features.crawl.report import CrawlReport
 from backend.features.crawl.repository import save_crawl
 from backend.features.crawl.sample import sampled
 from backend.shared.llm import ModelUnreadyError
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from tests.conftest import held, model_fact
 from tests.test_advertiser_judge import (
     HOME_HTML,
     JUDGE_MODEL,
@@ -147,14 +149,18 @@ def _pending(*targets: str, points: int = 3) -> list[tuple[str, Verdict, int]]:
     return [(target, Verdict.PENDING, points) for target in targets]
 
 
-async def _spend(session: AsyncSession) -> list[UsageRecordModel]:
-    """Строки расхода судьи в порядке записи: без `order_by` база отдаёт их как придётся."""
-    found = await session.scalars(
-        select(UsageRecordModel)
-        .where(UsageRecordModel.operation == JUDGE_OPERATION)
-        .order_by(UsageRecordModel.id)
+async def _spend(session: AsyncSession) -> list[tuple[int, Stage | None]]:
+    """Счета судьи в порядке вызовов — токены и этап (по операции): их пишет сам вызов модели
+    (`shared/llm.post_chat`), а проход строк модели не пишет."""
+    rows = await session.scalar(
+        select(func.count()).where(UsageRecordModel.operation == JUDGE_OPERATION)
     )
-    return list(found.all())
+    assert rows == 0, "строку модели пишет учёт вызова, а не проход"
+    return [
+        (tokens, Stage(stage) if stage else usage.OPERATION_STAGES.get(operation))
+        for operation, tokens, _, stage in held().facts()
+        if operation == JUDGE_OPERATION
+    ]
 
 
 async def _judgements(session: AsyncSession) -> list[AdvertiserJudgementModel]:
@@ -253,10 +259,7 @@ async def test_a_pass_writes_judgements_and_spend_and_leaves_decisions(
     assert report.tokens == 240
     assert model_ready == [JUDGE_MODEL]
     assert len(await _judgements(session)) == 2
-    spend = await _spend(session)
-    assert [(row.units, row.provider, row.stage) for row in spend] == [
-        (120, UsageProvider.LLM, "advertisers")
-    ] * 2
+    assert await _spend(session) == [(120, Stage.ADVERTISERS)] * 2
     # В тени: решение человека — как было, нерешённый остался нерешённым.
     for candidate_id, confirmed in ((decided, False), (open_, None)):
         row = await session.get(CandidateModel, candidate_id)
@@ -447,7 +450,7 @@ async def test_the_judge_has_its_own_daily_cap(
     session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(llm_cfg, "ADVERTISER_JUDGE_DAILY_TOKEN_CAP", 100)
-    record(session, operation=JUDGE_OPERATION, units=150)
+    model_fact(session, operation=JUDGE_OPERATION, tokens=150)
     await session.flush()
 
     with pytest.raises(LlmCapExceededError) as refused:

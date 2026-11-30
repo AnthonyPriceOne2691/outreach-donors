@@ -530,7 +530,7 @@ async def test_a_write_on_a_link_with_the_sponsored_mark_is_not_taken(
     async def within(_session: AsyncSession) -> None:
         return None
 
-    async def spend(session_: AsyncSession, _tokens: int) -> None:
+    async def spend(session_: AsyncSession) -> None:
         await session_.flush()
 
     case_ = Case(DONOR, PAGE, dataclasses.replace(LINK, sponsored=True), "food")

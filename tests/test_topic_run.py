@@ -39,6 +39,7 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.dml import Update
 from tests import test_execute_run as base
+from tests.conftest import billed, held
 from tests.migration_helpers import columns_down_and_up
 
 # --- хранение ----------------------------------------------------------------------
@@ -216,6 +217,8 @@ def _model(monkeypatch: pytest.MonkeyPatch, answers: dict[str, TopicVerdict]) ->
 
     async def fake(http: httpx.AsyncClient, *, host: str, text: SiteText) -> TopicVerdict:
         read.append(text)
+        if answers[host].tokens:  # счёт вызова — как у настоящего (`shared/llm.post_chat`)
+            await billed("site_topic", answers[host].tokens)
         return answers[host]
 
     monkeypatch.setattr("backend.features.topics.step.classify", fake)
@@ -241,9 +244,12 @@ async def _run(session: AsyncSession, hosts: list[str]) -> Any:
 
 
 async def _topic_tokens(session: AsyncSession) -> int | None:
-    return await session.scalar(
-        select(func.sum(UsageRecordModel.units)).where(UsageRecordModel.operation == "site_topic")
+    """Токены тематики — счетами вызовов модели (их пишет сам вызов); строк тематики шаг не пишет."""
+    rows = await session.scalar(
+        select(func.count()).where(UsageRecordModel.operation == "site_topic")
     )
+    assert rows == 0, "строку модели пишет учёт вызова, а не шаг тематики"
+    return held().spent("site_topic") or None
 
 
 @pytest.mark.usefixtures("judge")
@@ -267,10 +273,9 @@ class TestInTheRun:
             "Страница из выдачи: Заголовок https://example.org/a",
         }, "тот же текст выдачи, что у судьи, без захода на сайт"
         assert await _topic_tokens(session) == 800
-        lines = await session.scalar(
-            select(func.count()).where(UsageRecordModel.operation == "site_topic")
-        )
-        assert lines == 2, "строка журнала — на каждый ответ, сразу"
+        run = (await session.execute(select(RunModel))).scalar_one()
+        bills = [run_id for operation, _, run_id, _ in held().facts() if operation == "site_topic"]
+        assert bills == [run.id] * 2, "счёт — на каждый ответ, с прогоном области"
         assert report.topics is not None
         assert report.topics.classified == 2
         stats = (await session.execute(select(RunModel.stats))).scalar_one()

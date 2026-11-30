@@ -45,7 +45,7 @@ from backend.features.core.models.run import RunModel
 from backend.features.donors.home_signals import check_home
 from backend.features.donors.judging import JudgeSummary, judge_candidates
 from backend.features.donors.repository import DonorRepository, JudgeRecord, judged_for_real
-from backend.features.runs.judge_stage import JUDGE_OPERATION, SERP_OPERATION
+from backend.features.runs.judge_stage import SERP_OPERATION
 from backend.features.runs.planning import SerpText, gather_candidates, saved_texts
 from backend.features.serp.protocol import SerpProvider
 from backend.shared.llm import ensure_model
@@ -269,8 +269,6 @@ async def backfill(
                 for host, record in outcome.verdicts.items()
             }
         )
-        if outcome.summary.tokens:
-            usage.record(session, operation=JUDGE_OPERATION, units=outcome.summary.tokens)
         if outcome.summary.index_usd:
             usage.record(session, operation=SERP_OPERATION, amount_usd=outcome.summary.index_usd)
         await session.commit()

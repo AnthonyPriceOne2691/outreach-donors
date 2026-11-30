@@ -40,6 +40,7 @@ from backend.features.replies.pipeline import Inbox, Parser
 from backend.features.replies.repository import ReplyRepository
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from tests.conftest import billed
 
 NOW = datetime(2026, 9, 21, 12, 0, tzinfo=UTC)
 SECRET = "s" * 32
@@ -56,6 +57,8 @@ class FakeExtractor:
 
     async def extract(self, incoming: Incoming) -> Extracted:
         self.calls += 1
+        if self.found.tokens_spent:  # счёт вызова — как у настоящего (`shared/llm.post_chat`)
+            await billed("reply_parse", self.found.tokens_spent)
         return self.found
 
 
