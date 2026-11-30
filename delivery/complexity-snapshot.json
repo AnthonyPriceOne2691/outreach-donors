@@ -3252,9 +3252,9 @@
       "worst": "mixed_words:220"
     },
     "backend/features/sales/agent/situation.py": {
-      "lines": 263,
+      "lines": 260,
       "complexity": 10,
-      "worst": "parse:192"
+      "worst": "parse:191"
     },
     "backend/features/sales/agent_turns.py": {
       "lines": 105,
@@ -3367,9 +3367,9 @@
       "worst": "_account_gap:71"
     },
     "backend/features/sales/corridor.py": {
-      "lines": 379,
+      "lines": 365,
       "complexity": 8,
-      "worst": "write:330"
+      "worst": "write:316"
     },
     "backend/features/sales/dead_mailbox.py": {
       "lines": 97,
@@ -3727,9 +3727,9 @@
       "worst": "refer:96"
     },
     "backend/features/sales/replies.py": {
-      "lines": 496,
-      "complexity": 9,
-      "worst": "handle:198"
+      "lines": 493,
+      "complexity": 8,
+      "worst": "handle:197"
     },
     "backend/features/sales/reply_handoff.py": {
       "lines": 189,
@@ -3767,7 +3767,7 @@
       "worst": "_known:43"
     },
     "backend/features/sales/segment_client.py": {
-      "lines": 429,
+      "lines": 432,
       "complexity": 7,
       "worst": "spent_of:149"
     },
@@ -3797,8 +3797,8 @@
       "worst": "_form:232"
     },
     "backend/features/sales/segment_helper.py": {
-      "lines": 350,
-      "complexity": 9,
+      "lines": 348,
+      "complexity": 8,
       "worst": "help_draft:299"
     },
     "backend/features/sales/segment_history.py": {
@@ -3817,9 +3817,9 @@
       "worst": "_verdict:214"
     },
     "backend/features/sales/segment_judging.py": {
-      "lines": 307,
+      "lines": 306,
       "complexity": 6,
-      "worst": "judge_run:277"
+      "worst": "judge_run:276"
     },
     "backend/features/sales/segment_keywords.py": {
       "lines": 172,
@@ -3892,9 +3892,9 @@
       "worst": "execute:289"
     },
     "backend/features/sales/segment_scope.py": {
-      "lines": 189,
+      "lines": 186,
       "complexity": 8,
-      "worst": "remembered:151"
+      "worst": "remembered:150"
     },
     "backend/features/sales/segment_serp.py": {
       "lines": 458,
@@ -3937,9 +3937,9 @@
       "worst": "watch:99"
     },
     "backend/features/sales/segment_window.py": {
-      "lines": 500,
+      "lines": 498,
       "complexity": 8,
-      "worst": "_land:450"
+      "worst": "_land:449"
     },
     "backend/features/sales/sender.py": {
       "lines": 335,
