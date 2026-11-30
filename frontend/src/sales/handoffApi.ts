@@ -23,7 +23,7 @@ export interface SalesHandoff {
   telegram_words: string;
 }
 
-/** Итог нажатия «Передать телемаркетологу». */
+/** Итог нажатия «Передать в CRM». */
 export interface HandedOver {
   handoff: SalesHandoff;
   /** Задача встала в очередь сейчас; нет — её возьмёт проход по расписанию. */

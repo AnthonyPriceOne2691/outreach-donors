@@ -1,4 +1,4 @@
-"""«Передать телемаркетологу» — решение человека у ответа продаж, который ждёт человека.
+"""«Передать в CRM» — решение человека у ответа продаж: сделка в Kommo и сообщение телемаркетологу.
 
 Ответ, который модель не разобрала уверенно, ждёт человека (`reply_routes`: ниже порога — человек),
 а передачу заводит только вид «хочет говорить» (`reply_handoff`). Кнопка — тот же путь:
@@ -15,8 +15,13 @@
 передачи (`handoff.start`, `author_id`).
 
 **Отказы — словами и до записи**: диалога нет; диалог не продаж; лид уже передан — повтор ничего не
-меняет и второй передачи не заводит; продажи выключены; в диалоге нет ответа человека; у диалога нет
-лида — словами `handoff.lead_of`.
+меняет и второй передачи не заводит; продажи выключены; лид отписался — звонить тому, кто просил не
+писать, нельзя (та же примета, что у состояния «отписался», `outreach/threads`); в диалоге нет ответа
+человека; у диалога нет лида — словами `handoff.lead_of`.
+
+**Ответ уже разобран — передать можно** (слово владельца 30.11.2026): кнопка
+«Передать в CRM» стоит и у диалога, чей ответ закрыт без ответа или разобран путём вида; снимать с
+ожидания тогда нечего.
 
 **Задача — в очередь из потока**, после коммита: `start` зовёт очередь синхронно, а маршрут —
 в цикле событий, и лежащий Redis держал бы его секундами. Не встала — не отказ: строка
@@ -43,6 +48,7 @@ from backend.features.core.domain import ReplyKind, Stage
 from backend.features.core.models.outreach import ReplyModel
 from backend.features.outreach import stage_of
 from backend.features.outreach.threads import review_of
+from backend.features.replies.outcome import sales_closed_address
 from backend.features.runs.failures import described
 from backend.features.sales import handoff
 from backend.features.sales.handoff_console import clean
@@ -135,6 +141,11 @@ async def _ready(session: AsyncSession, thread_id: int) -> Sequence[ReplyModel]:
             .order_by(ReplyModel.created_at, ReplyModel.id)
         )
     ).all()
+    if unsubscribed(replies):
+        raise HandoffRefusedError(
+            f"лид диалога №{thread_id} просил больше не писать — в CRM его не передают: звонить "
+            "тому, кто отписался, нельзя"
+        )
     if not any(reply.kind is ReplyKind.HUMAN for reply in replies):
         raise HandoffRefusedError(
             f"в диалоге №{thread_id} нет ответа человека — телемаркетологу передают лида, "
@@ -142,6 +153,16 @@ async def _ready(session: AsyncSession, thread_id: int) -> Sequence[ReplyModel]:
         )
     await handoff.lead_of(session, thread_id)  # нет лида или их несколько — словами передачи
     return replies
+
+
+def unsubscribed(replies: Sequence[ReplyModel]) -> bool:
+    """Лид отписался — приметой состояния «отписался» (`outreach/threads`): ответ-отписка или ответ
+    человека, по которому модуль продаж закрыл адрес (`replies/outcome.sales_closed_address`)."""
+    return any(
+        reply.kind is ReplyKind.UNSUBSCRIBE
+        or (reply.kind is ReplyKind.HUMAN and sales_closed_address(reply.model_parse))
+        for reply in replies
+    )
 
 
 def said(done: HandedOver) -> str:

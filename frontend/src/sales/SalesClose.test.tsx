@@ -125,6 +125,8 @@ describe('«Закрыть без ответа» у ответа продаж', 
     expect(await screen.findByText(DONE.said)).toBeInTheDocument();
     expect(await screen.findByText(`Закрыт без ответа: ${WHO}.`)).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Ответ ждёт человека' })).not.toBeInTheDocument();
+    // Лид ответил — передать его можно и после закрытия (слово владельца 30.11.2026).
+    expect(screen.getByRole('button', { name: 'Передать в CRM' })).toBeEnabled();
     expect(posts(recorded.calls, PATH).map((call) => call.body)).toEqual([{ reply_id: 61 }]);
     // Передачи нет: ни сделки, ни сообщения.
     expect(posts(recorded.calls, '/api/sales/threads/8/handoff')).toHaveLength(0);
@@ -174,7 +176,7 @@ describe('«Закрыть без ответа» у ответа продаж', 
     const card = screen.getByRole('region', { name: 'Ответ ждёт человека' });
     expect(within(card).getByText(said)).toBeInTheDocument();
     expect(within(card).getByRole('button', { name: BUTTON })).toBeEnabled();
-    expect(within(card).getByRole('button', { name: 'Передать телемаркетологу' })).toBeEnabled();
+    expect(within(card).getByRole('button', { name: 'Передать в CRM' })).toBeEnabled();
   });
 });
 
