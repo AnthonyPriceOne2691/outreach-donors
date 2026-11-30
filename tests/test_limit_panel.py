@@ -57,7 +57,7 @@ from backend.shared.numbers import spaced
 from httpx import AsyncClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.conftest import bearer, make_donor
+from tests.conftest import bearer, make_donor, spent_row
 from tests.test_ahrefs_cap import KEY, _waiting_for_a_lock, known_key
 from tests.test_send_race import committed_sessions
 
@@ -238,9 +238,9 @@ class TestRows:
     async def test_the_model_before_saving_is_the_env(
         self, client: AsyncClient, session: AsyncSession, token: str
     ) -> None:
-        usage.record(session, operation="sales_reply_kind", units=300)
-        usage.record(session, operation="agent_draft", units=200)
-        usage.record(session, operation="site_judge", units=100)
+        spent_row(session, operation="sales_reply_kind", units=300)
+        spent_row(session, operation="agent_draft", units=200)
+        spent_row(session, operation="site_judge", units=100)
         await session.commit()
 
         rows = await _panel(client, token)
@@ -411,10 +411,10 @@ class TestRows:
     ) -> None:
         monkeypatch.setattr(crawl_cfg, "MONTH_CAP_USD", 40.0)
         monkeypatch.setattr(llm_cfg, "RUN_TOKEN_CAP", 2 * M)
-        usage.record(session, operation="serp_search", amount_usd=Decimal("1.25"))
-        usage.record(session, operation="contacts_search", units=3, stage=Stage.DONORS)
-        usage.record(session, operation="contacts_search", units=9, stage=Stage.SALES)
-        usage.record(session, operation="crawl_render", units=10, amount_usd=Decimal("0.5"))
+        spent_row(session, operation="serp_search", amount_usd=Decimal("1.25"))
+        spent_row(session, operation="contacts_search", units=3, stage=Stage.DONORS)
+        spent_row(session, operation="contacts_search", units=9, stage=Stage.SALES)
+        spent_row(session, operation="crawl_render", units=10, amount_usd=Decimal("0.5"))
         await session.commit()
 
         rows = await _panel(client, token)
@@ -475,7 +475,7 @@ class TestRows:
         self, client: AsyncClient, session: AsyncSession, token: str
     ) -> None:
         await known_key(session)
-        usage.record(session, operation="batch_metrics", units=1200, stage=Stage.DONORS)
+        spent_row(session, operation="batch_metrics", units=1200, stage=Stage.DONORS)
         await session.commit()
 
         row = (await _panel(client, token))["outreach.ahrefs.units"]
@@ -594,7 +594,7 @@ class TestQuote:
         self, client: AsyncClient, session: AsyncSession, token: str
     ) -> None:
         await known_key(session)
-        usage.record(session, operation="batch_metrics", units=1200, stage=Stage.DONORS)
+        spent_row(session, operation="batch_metrics", units=1200, stage=Stage.DONORS)
         await session.commit()
 
         fits = await _quote(client, token, 5000, AHREFS)

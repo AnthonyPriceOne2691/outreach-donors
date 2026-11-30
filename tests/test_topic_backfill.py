@@ -360,8 +360,9 @@ async def test_a_stop_keeps_the_answers_done_and_a_repeat_takes_the_rest(
 async def test_a_failed_write_keeps_the_answers_written_before_it(
     committed: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Запись второго ответа упала посреди пачки: первый уже зафиксирован — темой и строкой
-    журнала, — и проход падает громко, а не молча."""
+    """Запись второго ответа упала посреди пачки: первый уже зафиксирован темой, и проход падает
+    громко, а не молча. Счета обоих ответов в журнале: их пишет сам вызов модели, и сбой записи
+    темы его не откатывает (30.11.2026; раньше токены второго ответа пропадали с откатом)."""
     async with committed() as session:
         for n in range(2):
             await _donor(
@@ -387,4 +388,4 @@ async def test_a_failed_write_keeps_the_answers_written_before_it(
 
     async with committed() as session:
         assert (await plan_topics(session)).hosts == ["site1.example"]
-        assert await _spent(session) == 1_000
+        assert await _spent(session) == 2_000

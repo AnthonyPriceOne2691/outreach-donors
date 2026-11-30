@@ -17,7 +17,6 @@ import pytest
 from backend.config import llm as llm_cfg
 from backend.config import outreach as outreach_cfg
 from backend.features.access.repository import AccessRepository
-from backend.features.core import usage
 from backend.features.core.domain import AuditAction, MessageStatus, RunStatus, Stage
 from backend.features.core.models.advertisers import AdvertiserModel
 from backend.features.core.models.domain import DomainModel
@@ -37,7 +36,7 @@ from backend.features.runs.thresholds import Thresholds
 from backend.shared.llm import NO_CREDITS_WORDS
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.conftest import make_donor
+from tests.conftest import HoldBook, billed, make_donor, spent_row
 from tests.test_letters_advertisers import ANCHOR, PAGE, build_offers, make_advertiser, priced_donor
 from tests.test_niche_letters import BOOKIE, _business
 from tests.test_niche_letters import DONOR as NICHE_DONOR
@@ -75,6 +74,7 @@ class Model:
             raise RuntimeError(f"модель легла на {about.host}")
         if about.host in self.refuse:
             return RewriteResult(notes=[self.note])
+        await billed("letter_rewrite", 120)  # счёт вызова — как у настоящего (`post_chat`)
         return RewriteResult(zones={"greeting": GREETING}, tokens_spent=120)
 
 
@@ -167,9 +167,10 @@ class TestWhichLetters:
 @pytest.mark.usefixtures("filled_legal")
 class TestRewriting:
     async def test_template_letters_are_rewritten_the_way_the_build_writes(
-        self, session: AsyncSession
+        self, session: AsyncSession, model_holds: HoldBook
     ) -> None:
         await _donors(session, HOSTS[:2])
+        model_holds.into(session)  # счета вызовов — строками в базу теста, как их пишет учёт
         await _build(session, refusing_all())
         before = await _letters(session)
         bodies = {host: letter.body or "" for host, letter in before.items()}
@@ -320,7 +321,7 @@ class TestRewriting:
     ) -> None:
         await _donors(session, HOSTS[:1])
         await _build(session, refusing_all())
-        usage.record(session, operation=rewrite_queue.OPERATION, units=500)
+        spent_row(session, operation=rewrite_queue.OPERATION, units=500)
         await session.commit()
         monkeypatch.setattr(llm_cfg, "DAILY_TOKEN_CAP", 100)
         monkeypatch.setattr(llm_cfg, "RUN_TOKEN_CAP", 0)

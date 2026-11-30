@@ -19,7 +19,6 @@ from decimal import Decimal
 import pytest
 from backend.features.access.repository import AccessRepository
 from backend.features.ahrefs.units import estimate_run
-from backend.features.core import usage
 from backend.features.core.domain import AuditAction, DonorStatus, RunStatus, Stage, UserRole
 from backend.features.core.models.access import UserModel
 from backend.features.core.models.run import RunModel
@@ -39,7 +38,7 @@ from backend.features.runs.report import RunReport, run_stats
 from backend.features.runs.repository import RESUMES_KEY, RunRepository
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.conftest import bearer
+from tests.conftest import bearer, spent_row
 
 MakeUser = Callable[..., Awaitable[UserModel]]
 SignIn = Callable[..., Awaitable[str]]
@@ -308,14 +307,14 @@ class TestReportRoute:
         report.free_by_operation["batch_metrics"] = 2
         run.stats = run_stats(report, None)
         # Журнал прогона — Ahrefs юнитами, выдача деньгами, судья токенами.
-        usage.record(session, operation="batch_metrics", units=40, run_id=run.id)
-        usage.record(session, operation="batch_metrics", units=28, run_id=run.id)
-        usage.record(session, operation="by_country", units=55, run_id=run.id)
-        usage.record(session, operation="serp_search", amount_usd=Decimal("0.0012"), run_id=run.id)
-        usage.record(session, operation="site_judge", units=3_456, run_id=run.id)
+        spent_row(session, operation="batch_metrics", units=40, run_id=run.id)
+        spent_row(session, operation="batch_metrics", units=28, run_id=run.id)
+        spent_row(session, operation="by_country", units=55, run_id=run.id)
+        spent_row(session, operation="serp_search", amount_usd=Decimal("0.0012"), run_id=run.id)
+        spent_row(session, operation="site_judge", units=3_456, run_id=run.id)
         # Чужое — не этого прогона: соседний прогон и разбор ответа без прогона.
-        usage.record(session, operation="batch_metrics", units=999, run_id=other.id)
-        usage.record(session, operation="reply_parse", units=777)
+        spent_row(session, operation="batch_metrics", units=999, run_id=other.id)
+        spent_row(session, operation="reply_parse", units=777)
         await session.commit()
         # Время правки ставит база: прочитать его сейчас, а не ленивой загрузкой в маршруте.
         await session.refresh(run)
@@ -377,7 +376,7 @@ class TestReportRoute:
         """Отчёт пишется в конце попытки, журнал — на каждом чекпоинте: идущий прогон
         уже потратил, а итога по доменам у него нет — и это не нули."""
         run = await _run(session, status=RunStatus.RUNNING)
-        usage.record(session, operation="batch_metrics", units=40, run_id=run.id)
+        spent_row(session, operation="batch_metrics", units=40, run_id=run.id)
         await session.commit()
 
         body = await _report(client, token, run.id)

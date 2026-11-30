@@ -35,7 +35,8 @@ from backend.shared.numbers import spaced
 from backend.workers import main as worker_main
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.test_agent_drafting import FakeWriter, agent_on, donors_with, reply
+from tests.conftest import HoldBook, spent_row
+from tests.test_agent_drafting import BilledWriter, FakeWriter, agent_on, donors_with, reply
 from tests.test_agent_guarding import Rewriting, judge
 from tests.test_parse_requeue import CountingExtractor
 from tests.test_replies_inbox import NOW, sent
@@ -51,13 +52,14 @@ NO_GENERAL = "потолка расхода на модель за день не
 
 
 async def test_spent_drafts_cap_lets_the_parse_go_and_refuses_the_draft_in_words(
-    session: AsyncSession, reply: ReplyModel, monkeypatch: pytest.MonkeyPatch
+    session: AsyncSession, reply: ReplyModel, monkeypatch: pytest.MonkeyPatch, model_holds: HoldBook
 ) -> None:
     monkeypatch.setattr(llm_cfg, "DAILY_TOKEN_CAP", 5_437)
     monkeypatch.setattr(llm_cfg, "AGENT_DAILY_TOKEN_CAP", 83)
     await agent_on(session)
-    usage.record(session, operation="agent_draft", units=61)  # почти выбран
-    await drafting.draft_answer(session, FakeWriter(), reply.id)  # +40 — последний, что влез
+    model_holds.into(session)  # счета вызовов — строками в базу теста, как их пишет учёт
+    spent_row(session, operation="agent_draft", units=61)  # почти выбран
+    await drafting.draft_answer(session, BilledWriter(), reply.id)  # +40 — последний, что влез
     model = CountingExtractor()
     agent = FakeWriter()
 
@@ -93,8 +95,8 @@ async def test_drafts_cap_is_the_setting_or_a_share_of_the_general_one(
 ) -> None:
     monkeypatch.setattr(llm_cfg, "DAILY_TOKEN_CAP", general)
     monkeypatch.setattr(llm_cfg, "AGENT_DAILY_TOKEN_CAP", own)
-    usage.record(session, operation="agent_draft", units=spent)
-    usage.record(session, operation="reply_parse", units=97)
+    spent_row(session, operation="agent_draft", units=spent)
+    spent_row(session, operation="reply_parse", units=97)
 
     if refused:
         with pytest.raises(LlmCapExceededError, match="потолок черновиков агента"):
@@ -166,7 +168,7 @@ async def test_a_spent_stage_cap_refuses_the_draft_before_the_model(
 ) -> None:
     donors_with(monkeypatch, own_cap=lambda: _stage_cap(WRITE))
     await agent_on(session)
-    usage.record(session, operation="agent_draft", units=WRITE)
+    spent_row(session, operation="agent_draft", units=WRITE)
     agent = Rewriting()
 
     with pytest.raises(LlmCapExceededError) as refused:
@@ -178,10 +180,12 @@ async def test_a_spent_stage_cap_refuses_the_draft_before_the_model(
 
 @pytest.mark.usefixtures("only_the_stage_cap")
 async def test_the_rewrite_loop_holds_the_stage_cap_before_every_writer_call(
-    session: AsyncSession, reply: ReplyModel, monkeypatch: pytest.MonkeyPatch
+    session: AsyncSession, reply: ReplyModel, monkeypatch: pytest.MonkeyPatch, model_holds: HoldBook
 ) -> None:
     """Судья вернул черновик на правку, а первый черновик выбрал свой потолок этапа: вторым
-    вызовом писатель не зовётся. Потолок спрошен перед каждым вызовом — функцией этапа."""
+    вызовом писатель не зовётся. Потолок спрошен перед каждым вызовом — функцией этапа. Счёт
+    первого черновика пишет сам вызов (здесь — учёт теста строкой в базу)."""
+    model_holds.into(session)
     asked: list[str] = []
 
     def cap() -> usage.OwnCap:
