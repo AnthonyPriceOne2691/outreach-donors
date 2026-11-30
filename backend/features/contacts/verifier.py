@@ -33,11 +33,19 @@ from backend.features.contacts.provider import (
     BASE_URL,
     ProviderError,
     ProviderKeyRefusedError,
+    ProviderLostError,
     ProviderRateLimitError,
     _raise_refusal,
     transient,
 )
-from backend.shared.net.retry import RateLimiter, link_words, reason_of, unsent, with_retries
+from backend.shared.net.retry import (
+    RateLimiter,
+    link_words,
+    maybe_delivered,
+    reason_of,
+    unsent,
+    with_retries,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -152,8 +160,11 @@ class HunterVerifier:
                 retry_when=transient,
             )
         except httpx.HTTPError as exc:
-            # Несобранный запрос — без цепочки причин: в тексте такого исключения ключ.
-            error = ProviderError(f"{link_words(exc)}: {reason_of(exc)}")
+            # Несобранный запрос — без цепочки причин: в тексте такого исключения ключ. Вердикт,
+            # потерянный после возможной доставки, — свой тип: проверку могли списать, и сборка
+            # пишет её оценкой (`address_check`, 30.11.2026).
+            kind = ProviderLostError if maybe_delivered(exc) else ProviderError
+            error = kind(f"{link_words(exc)}: {reason_of(exc)}")
             raise error from None if unsent(exc) else exc
 
 
