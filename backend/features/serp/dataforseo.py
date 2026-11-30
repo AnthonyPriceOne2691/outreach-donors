@@ -261,7 +261,9 @@ class DataForSeoProvider:
         """Поставить задачи. Возвращает «ключ → номер задачи» и цены задач.
 
         Ключ с номером из `watch.tasks` снова не ставится: его купила прошлая
-        попытка, и результат забирается по номеру."""
+        попытка, и результат забирается по номеру. Цену задач из `watch.paid`
+        вызывающий уже записал — забор её второй раз не считает."""
+        self._counted.update(ticker.watch.paid)
         known = {k: ticker.watch.tasks[k] for k in keywords if k in ticker.watch.tasks}
         fresh = [k for k in keywords if k not in known]
         if not fresh:
@@ -274,6 +276,7 @@ class DataForSeoProvider:
 
         created, refused, costs = sort_posted(body.get("tasks") or [])
         self._counted.update(created.values())
+        ticker.watch.paid.update(created.values())  # цена — в ответе постановки, в `spent`
         # Номера — наружу до опроса: сбой опроса после этой строки не купит их снова.
         await ticker.watch.posted(created)
         await ticker.start()
@@ -367,6 +370,7 @@ class DataForSeoProvider:
                 answer = await self._fetch(task_id)
                 if answer is None:
                     continue
+                ticker.watch.paid.add(task_id)  # готовая задача сосчитана (`_count_once`)
                 items, crawled = answer
                 out[keyword] = organic_results(items, pages.results, skipped=pages.skipped)
                 pending.pop(keyword, None)
