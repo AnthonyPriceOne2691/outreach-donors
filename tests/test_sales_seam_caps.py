@@ -39,7 +39,7 @@ from backend.features.sales import usage_cap
 from backend.features.sales.agent import parts
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.conftest import spent_row
+from tests.conftest import HoldBook, spent_row
 from tests.test_agent_drafting import FakeWriter, agent_on, reply
 from tests.test_replies_inbox import sent
 from tests.test_sales_agent_situation import SETTINGS, Plug, llm
@@ -55,6 +55,13 @@ DRAFTS_CAP = 97_531
 REFUSED_HEAD = (
     f"дневной потолок вызовов модели продаж выбран: {SALES_CAP} из {SALES_CAP} токенов — "
 )
+
+
+@pytest.fixture(autouse=True)
+def bills_in_the_journal(model_holds: HoldBook, session: AsyncSession) -> None:
+    """Счета вызовов модели — и строками журнала теста, как их пишет учёт вызова на проде
+    (`post_chat`: резерв → факт); проверки расхода и потолка читают журнал."""
+    model_holds.into(session)
 
 
 def _ungrouped(text: str) -> str:

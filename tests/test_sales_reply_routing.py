@@ -40,6 +40,7 @@ from backend.features.outreach.threads import ThreadState, summarize
 from backend.features.replies import outcome
 from backend.features.replies.inbound import Incoming
 from backend.features.replies.pipeline import Inbox
+from backend.features.sales import reply_kind
 from backend.features.sales.replies import SalesReplies
 from backend.features.sales.reply_kind import KindFound, SalesKind, Unanswered
 from backend.shared import queue
@@ -49,6 +50,7 @@ from backend.workers import main as worker_main
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from tests.conftest import billed
 from tests.test_parse_requeue import UniqueQueue
 from tests.test_sales_switch import sales_switched_on
 
@@ -153,6 +155,8 @@ class FakeClassifier:
     ) -> KindFound | Unanswered:
         self.calls += 1
         self.services.append(tuple(services))
+        if isinstance(self.found, KindFound) and self.found.tokens:
+            await billed(reply_kind.OPERATION, self.found.tokens)  # счёт — как у настоящего вызова
         return self.found
 
     async def aclose(self) -> None:

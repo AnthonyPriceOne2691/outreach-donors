@@ -27,7 +27,7 @@ from backend.features.sales.agent.situation import Label
 from backend.features.sales.models import KbKind
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.conftest import spent_row
+from tests.conftest import HoldBook, spent_row
 
 TOKENS = 77
 
@@ -39,6 +39,13 @@ SETTINGS = AgentSettings(
     price_limit_usd=None,
     stop_topics=(),
 )
+
+
+@pytest.fixture(autouse=True)
+def bills_in_the_journal(model_holds: HoldBook, session: AsyncSession) -> None:
+    """Счета вызовов модели — и строками журнала теста, как их пишет учёт вызова на проде
+    (`post_chat`: резерв → факт); проверки расхода и потолка читают журнал."""
+    model_holds.into(session)
 
 
 class Llm:

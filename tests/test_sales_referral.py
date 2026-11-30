@@ -38,6 +38,7 @@ from backend.features.sales.verifier import FixtureVerifier
 from backend.workers import sales_jobs
 from sqlalchemy import Connection, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
+from tests.conftest import HoldBook
 from tests.test_sales_model import ROOT, _migration
 from tests.test_sales_reply_kind import _job_body_on_test_base
 from tests.test_sales_reply_routing import (
@@ -57,6 +58,13 @@ __all__ = ["sales_switched_on", "secret"]  # продажи включены; п
 COLLEAGUE = f"marketing@{HOST}.test"
 MIGRATION = ROOT / "backend/migrations/versions/739817077a57_sales_lead_referred_from_thread.py"
 REFERRAL_TEXT = f"Это не ко мне, пишите коллеге из маркетинга: {COLLEAGUE}"
+
+
+@pytest.fixture(autouse=True)
+def bills_in_the_journal(model_holds: HoldBook, session: AsyncSession) -> None:
+    """Счета вызовов модели — и строками журнала теста, как их пишет учёт вызова на проде
+    (`post_chat`: резерв → факт); проверки расхода читают журнал."""
+    model_holds.into(session)
 
 
 @pytest.fixture(autouse=True)

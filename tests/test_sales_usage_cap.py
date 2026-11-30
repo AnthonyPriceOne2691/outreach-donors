@@ -123,7 +123,7 @@ async def test_the_queue_build_stops_in_words_of_the_sales_cap_and_spends_under_
     monkeypatch.setattr(llm_cfg, "SALES_DAILY_TOKEN_CAP", 53)  # 37 токенов на письмо
     for name in ("one", "two", "three"):
         await w.lead(session, world.hypothesis_id, f"{name}@{name}.example.test")
-    rewriter = w.CorridorRewriter()
+    rewriter = w.CorridorRewriter(session=session)  # счёт вызова — в журнале, как у post_chat
 
     report = await queue.build(session, rewriter, hypothesis_id=world.hypothesis_id, limit=10)
 

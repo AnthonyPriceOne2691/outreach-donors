@@ -38,6 +38,7 @@ from backend.shared import queue
 from backend.workers import sales_jobs
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from tests.conftest import HoldBook
 from tests.test_sales_reply_routing import (
     NOW,
     FakeClassifier,
@@ -58,6 +59,13 @@ PROMPT_HEAD = "You read one reply that a person sent to our sales email"
 
 
 Answer = str | Callable[[dict[str, Any]], str]
+
+
+@pytest.fixture(autouse=True)
+def bills_in_the_journal(model_holds: HoldBook, session: AsyncSession) -> None:
+    """Счета вызовов модели — и строками журнала теста, как их пишет учёт вызова на проде
+    (`post_chat`: резерв → факт); проверки расхода читают журнал."""
+    model_holds.into(session)
 
 
 class Model:
