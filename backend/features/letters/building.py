@@ -62,7 +62,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.config import outreach as outreach_cfg
 from backend.features.contacts.quality import rejection_reason
 from backend.features.contacts.verifier import EmailVerifier
-from backend.features.core import usage
 from backend.features.core.domain import MessageStatus, Stage
 from backend.features.core.models.outreach import CampaignModel, MessageModel
 from backend.features.crawl.niche import LINKS
@@ -76,6 +75,7 @@ from backend.features.letters.rewrite import Personalization, RewriteClient, Rew
 from backend.features.letters.scope import LetterScopeError, RunScope, run_scope
 from backend.features.letters.template import Template, for_stage, of_campaign
 from backend.features.letters.uniqueness import corridor_verdict
+from backend.shared import llm_spend
 
 #: Проверка прогонов рассылки живёт в `scope.py`; её имена — и отсюда, как до переезда.
 __all__ = [
@@ -367,13 +367,15 @@ class QueueBuilder:
             )
             for c in pack
         ]
-        outcomes = await asyncio.gather(
-            *(
-                self._rewriter.rewrite(rendered, _about(c, request, found_by))
-                for c, rendered in zip(pack, drafts, strict=True)
-            ),
-            return_exceptions=True,
-        )
+        # Счёт вызова модели пишет сам вызов — с прогоном и этапом сборки (`llm_spend.scope`).
+        with llm_spend.scope(run_id=request.run_id, stage=request.stage):
+            outcomes = await asyncio.gather(
+                *(
+                    self._rewriter.rewrite(rendered, _about(c, request, found_by))
+                    for c, rendered in zip(pack, drafts, strict=True)
+                ),
+                return_exceptions=True,
+            )
         failures: list[BaseException] = []
         for candidate, rendered, outcome in zip(pack, drafts, outcomes, strict=True):
             if isinstance(outcome, BaseException):
@@ -438,14 +440,5 @@ class QueueBuilder:
                 ),
             )
         )
-        if rewritten.tokens_spent:
-            usage.record(
-                self._session,
-                operation="letter_rewrite",
-                units=rewritten.tokens_spent,
-                run_id=request.run_id,
-                stage=request.stage,
-            )
-
         report.prepared += 1
         report.tokens_spent += rewritten.tokens_spent

@@ -14,6 +14,7 @@ from decimal import Decimal
 import pytest
 from backend.features.agent import drafting
 from backend.features.agent.stages import AGENT_STAGES
+from backend.features.agent.writer import Request, Written
 from backend.features.contacts.ladder import LadderResult
 from backend.features.contacts.refind import NamedDomains
 from backend.features.contacts.repository import ContactRepository
@@ -27,7 +28,7 @@ from backend.features.replies.pipeline import Inbox, Parser
 from backend.features.sales.segment_queue import SegmentContactQueue
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.conftest import make_donor
+from tests.conftest import HoldBook, billed, make_donor
 from tests.test_agent_drafting import FakeWriter, agent_on, reply
 from tests.test_contacts_no_answer import Paid, _mx_is_fine
 from tests.test_contacts_usage import _search
@@ -91,18 +92,24 @@ async def test_advertiser_contact_search_is_stage_two(
     assert set(await _stages(session, CONTACTS_OPERATION)) == {Stage.ADVERTISERS}
 
 
+def _billed(held: HoldBook, operation: str) -> list[str | None]:
+    """Этапы счетов вызовов модели: их пишет сам вызов (`shared/llm.post_chat`) этапом области."""
+    return [stage for name, _, _, stage in held.facts() if name == operation]
+
+
 async def test_letter_rewrite_is_written_with_the_stage_of_the_build(
-    session: AsyncSession, filled_legal: None
+    session: AsyncSession, filled_legal: None, model_holds: HoldBook
 ) -> None:
     await make_donor(session, "one.example.test", email="info@one.example.test", dr=50)
 
     await _build(session)
 
-    assert await _stages(session, "letter_rewrite") == [Stage.DONORS]
+    assert _billed(model_holds, "letter_rewrite") == [Stage.DONORS]
+    assert await _stages(session, "letter_rewrite") == [], "сборка строк модели не пишет"
 
 
 async def test_reply_parse_is_written_with_the_stage_of_the_campaign(
-    session: AsyncSession, sent: MessageModel
+    session: AsyncSession, sent: MessageModel, model_holds: HoldBook
 ) -> None:
     """Разбор ответа — этапом рассылки, на письмо которой ответили (по кампании)."""
     got = await Inbox(session, now=NOW).accept(reply_from(sent, "Our price is $90."))
@@ -111,15 +118,26 @@ async def test_reply_parse_is_written_with_the_stage_of_the_campaign(
 
     await Parser(session, ReplyExtractor(found), now=NOW).parse(got.reply_id)
 
-    assert await _stages(session, "reply_parse") == [Stage.DONORS]
+    assert _billed(model_holds, "reply_parse") == [Stage.DONORS]
+    assert await _stages(session, "reply_parse") == []
+
+
+class _BilledWriter(FakeWriter):
+    """Агент на месте модели — со счётом вызова, как у настоящего (`shared/llm.post_chat`)."""
+
+    async def write(self, request: Request) -> Written:
+        await billed(AGENT_STAGES[Stage.DONORS].usage_operation, self.written.tokens)
+        return await super().write(request)
 
 
 async def test_agent_draft_is_written_with_the_stage_of_the_conversation(
-    session: AsyncSession, reply: ReplyModel
+    session: AsyncSession, reply: ReplyModel, model_holds: HoldBook
 ) -> None:
     """Черновик агента — этапом переписки: черновик рекламодателю — расход Этапа 2."""
     await agent_on(session)
 
-    await drafting.draft_answer(session, FakeWriter(), reply.id)
+    await drafting.draft_answer(session, _BilledWriter(), reply.id)
 
-    assert await _stages(session, AGENT_STAGES[Stage.DONORS].usage_operation) == [Stage.DONORS]
+    operation = AGENT_STAGES[Stage.DONORS].usage_operation
+    assert _billed(model_holds, operation) == [Stage.DONORS]
+    assert await _stages(session, operation) == []

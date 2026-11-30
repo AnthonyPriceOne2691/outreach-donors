@@ -29,8 +29,9 @@ from backend.features.runs.reasons import readable
 from backend.features.runs.repository import RunRepository
 from backend.features.serp.protocol import SerpResult
 from backend.shared.logs import current_run_id
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from tests.conftest import billed, held
 
 T = Thresholds(min_dr=20, min_org_traffic=500, min_refdomains=100, min_keywords=300)
 # Числа выдуманы: лимиты настоящего аккаунта в публичный репозиторий не идут.
@@ -361,6 +362,7 @@ class TestTheJudgeStandsBeforeTheBill:
 
         async def fake(http: object, **kwargs: object) -> Judgement:
             host = str(kwargs["host"])
+            await billed("site_judge", 400)  # счёт вызова — как у настоящего (`post_chat`)
             if host in rejects:
                 return Judgement(
                     Intent.SELLS_OWN, Recommendation.REJECT, "Заголовок", "продаёт своё", "m", 400
@@ -401,14 +403,15 @@ class TestTheJudgeStandsBeforeTheBill:
         # ⚠ Главное: в наблюдении он НЕ режет. За бренд мы всё равно заплатили.
         assert "brand.com" in paid
         assert {"brand.com", "media.com"} <= set(paid)
-        # Токены судьи — строка журнала, как у сборки ключей: без неё
-        # журнал показывал, что судья работает даром.
-        spent = (
-            await session.execute(
-                select(UsageRecordModel).where(UsageRecordModel.operation == "site_judge")
-            )
-        ).scalar_one()
-        assert spent.units == 800
+        # Токены судьи — в журнале счётом вызова модели с прогоном области (его пишет сам
+        # вызов): без него журнал показывал, что судья работает даром.
+        run = (await session.execute(select(RunModel))).scalar_one()
+        judge_bills = [bill for bill in held().facts() if bill[0] == "site_judge"]
+        assert judge_bills == [("site_judge", 400, run.id, None)] * 2
+        spent = await session.scalar(
+            select(func.count()).where(UsageRecordModel.operation == "site_judge")
+        )
+        assert spent == 0, "прогон строк модели сам не пишет"
         # ⚠ И в «факт» прогона токены не идут: у модели единица — токен,
         # у Ahrefs — юнит. 23.09 они сложились, и факт вышел 26 203 при 901.
         assert report.spent_units == sum(report.spent_by_operation.values())
@@ -788,9 +791,4 @@ class TestPulseAndJudgeChunks:
 
         judged = await DonorRepository(session).fresh_judged(["a.com", "b.com"])
         assert set(judged) == {"a.com"}, "первая пачка сохранена до остановки"
-        spent = (
-            await session.execute(
-                select(UsageRecordModel).where(UsageRecordModel.operation == "site_judge")
-            )
-        ).scalar_one()
-        assert spent.units == 400, "и её токены — в журнале"
+        assert held().spent("site_judge") == 400, "и её токены — в журнале счётом вызова"

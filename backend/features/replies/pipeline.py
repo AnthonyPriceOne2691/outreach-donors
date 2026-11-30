@@ -61,6 +61,7 @@ from backend.features.replies.inbound import Incoming
 from backend.features.replies.parse_input import parse_input
 from backend.features.replies.repository import Addressee, ReplyRepository
 from backend.features.replies.unbound import intake_words
+from backend.shared import llm_spend
 
 logger = logging.getLogger(__name__)
 
@@ -365,15 +366,10 @@ class Parser:
         # ответ не теряется и не судится без модели.
         await usage.ensure_llm_within_cap(self._session)
         incoming = await parse_input(self._session, reply, now=self._now)
-        found = await self._extractor.extract(incoming)
-        if found.tokens_spent:
-            # Модель разбирает только ответы доноров (`_not_for_model`): этап — Этап 1 или пусто.
-            usage.record(
-                self._session,
-                operation="reply_parse",
-                units=found.tokens_spent,
-                stage=await self._repo.stage_of(reply),
-            )
+        # Модель разбирает только ответы доноров (`_not_for_model`): этап — Этап 1 или пусто. Счёт
+        # вызова пишет сам вызов (`shared/llm.post_chat`) этапом области.
+        with llm_spend.scope(stage=await self._repo.stage_of(reply)):
+            found = await self._extractor.extract(incoming)
         _write_back(reply, found)
 
         consequences = outcome.decide(reply.kind, found)

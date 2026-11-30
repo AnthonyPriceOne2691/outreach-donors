@@ -66,6 +66,7 @@ from backend.features.runs.stopped import tell_stopped
 from backend.features.runs.verdicts import Judging, measured
 from backend.features.serp.funds import ensure_funds
 from backend.features.serp.protocol import SerpProvider
+from backend.shared import llm_spend
 from backend.shared.logs import run_context
 
 logger = logging.getLogger(__name__)
@@ -269,8 +270,9 @@ async def execute_run(deps: RunDeps, request: RunRequest) -> RunReport:
     # То же для сметы: дальше суд — до десятков минут, и строку прогона он держать не должен.
     await deps.runs.session_commit()
     # Дальше каждая запись несёт идентификатор прогона, включая чужие логгеры:
-    # прогоны идут параллельно, и без метки их строки не разделить.
-    with run_context(run.id):
+    # прогоны идут параллельно, и без метки их строки не разделить. Счёт каждого вызова
+    # модели — тоже (`llm_spend.scope`): его пишет сам вызов, с прогоном и под его потолком.
+    with run_context(run.id), llm_spend.scope(run_id=run.id):
         report = RunReport(plan=plan)
         status = RunStatus.DONE
         failed: BaseException | None = None

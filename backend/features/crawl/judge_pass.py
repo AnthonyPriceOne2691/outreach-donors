@@ -56,7 +56,6 @@ from backend.config import llm as llm_cfg
 from backend.features.core.domain import Verdict
 from backend.features.core.models.advertiser import AdvertiserJudgementModel, CandidateModel
 from backend.features.core.usage import LlmCapExceededError, OwnCap, ensure_llm_within_cap
-from backend.features.core.usage import record as record_usage
 from backend.features.crawl import judge_second
 from backend.features.crawl.judge import Case, Judged, Outcome, case_of, judge_seen
 from backend.features.crawl.judge_client import JudgeClient
@@ -418,11 +417,9 @@ async def run_pass(
     return report
 
 
-async def _spend(session: AsyncSession, tokens: int) -> None:
-    """Расход — строкой журнала сразу, короткой фиксацией вместе с судом: оборванный проход теряет
-    только вызов, который летел."""
-    if tokens:
-        record_usage(session, operation=JUDGE_OPERATION, units=tokens)
+async def _spend(session: AsyncSession) -> None:
+    """Суд — короткой фиксацией сразу: оборванный проход теряет только вызов, который летел.
+    Токены записал сам вызов модели (`shared/llm.post_chat`) — здесь только итог прохода."""
     await session.commit()
 
 
@@ -455,7 +452,7 @@ async def _chunk(
     for at, (case_, view) in enumerate(zip(cases, seen, strict=True)):
         catalog = case_.donor_host in catalogs
         judged = await judge_seen(session, case_, view, client=client, catalog_donor=catalog)
-        await _spend(session, judged.tokens)
+        await _spend(session)
         if again is not None:
             judged = await again.settle(session, case_, view, judged, report.second, catalog)
         report.add(judged)

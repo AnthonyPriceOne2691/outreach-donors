@@ -93,8 +93,8 @@ __all__ = [
 #: Ответ, потерянный после отправки, не повторяется: запрос мог дойти и быть оплачен.
 ATTEMPTS = 3
 
-#: Метка вызова (`X-Client-Request-Id`): провайдер пишет её у себя, и по ней найдёт вызов,
-#: ответ которого потерян. Только ASCII и не длиннее 512 знаков — иначе отказ 400.
+#: Метка вызова (`X-Client-Request-Id`): по ней провайдер найдёт вызов, ответ которого потерян.
+#: Только ASCII и не длиннее 512 знаков — иначе отказ 400.
 CALL_ID_PREFIX = "od-"
 CALL_ID_HEADER = "X-Client-Request-Id"
 #: Запас срока резерва сверх попыток и пауз (`deadline_sec`): сторож не должен опередить расчёт.
@@ -253,8 +253,7 @@ async def post_chat(
 
 
 async def _trace(model: str, answer: dict[str, Any] | Refusal) -> None:
-    """Исход вызова — в общий след сторожа модели (`llm_marks`). Частота — не в след: 429 без
-    «нет кредитов» проходит сам. Ключ не задан — тоже исход: сторож его видит."""
+    """Исход вызова — в след сторожа модели (`llm_marks`); 429 без «нет кредитов» — не в след."""
     if not isinstance(answer, Refusal):
         await llm_marks.answered(model)
     elif answer.no_credits:
@@ -339,14 +338,11 @@ TOKEN_PAIRS = (("prompt_tokens", "completion_tokens"), ("input_tokens", "output_
 
 
 def tokens_of(body: dict[str, Any]) -> int:
-    """Сколько токенов стоил вызов. Единственный честный измеритель расхода.
-
-    **Без итога — суммой, а не нулём** (19.10.2026). Ответ без `usage.total_tokens` выглядел
-    бесплатным и шёл мимо потолка расхода на модель (`core/usage`). Итога нет — сумма ввода
-    и вывода; нет и её — ноль, но строкой в журнал: неизмеренный вызов виден. Значение не
-    числом (строка, `True`, отрицательное) — как не названное: `int()` от него ронял бы
-    удачный ответ модели.
-    """
+    """Сколько токенов стоил вызов. Единственный честный измеритель расхода: им счёт вызова
+    пишет `post_chat`. **Без итога — суммой, а не нулём** (19.10.2026): ответ без
+    `usage.total_tokens` шёл мимо потолка модели. Итога нет — сумма ввода и вывода; нет и её —
+    ноль, но строкой в журнал: неизмеренный вызов виден. Значение не числом (строка, `True`,
+    отрицательное) — как не названное: `int()` от него ронял бы удачный ответ модели."""
     usage = body.get("usage")
     usage = usage if isinstance(usage, dict) else {}
     total = token_count(usage.get("total_tokens"))
@@ -481,12 +477,16 @@ def probe_client() -> httpx.AsyncClient:
 
 async def unready(*models: str) -> str | None:
     """Почему прогону, который позовёт эти модели, не начинать — словами (`words_of`); `None` —
-    каждая ответила проверке (`probe`) или моделей нет. Одна модель дважды не спрашивается."""
+    каждая ответила проверке (`probe`) или моделей нет. Одна модель дважды не спрашивается.
+    Проверке нет места в потолке (`llm_spend.RefusedError`) — словами потолка: прогону тоже нет."""
     if not models:
         return None
     async with probe_client() as http:
         for model in dict.fromkeys(models):
-            refusal = await probe(http, api_key=llm_cfg.API_KEY, model=model)
+            try:
+                refusal = await probe(http, api_key=llm_cfg.API_KEY, model=model)
+            except llm_spend.RefusedError as exc:
+                return str(exc)
             if refusal is not None:
                 return words_of(refusal)
     return None

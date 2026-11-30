@@ -320,7 +320,8 @@ class SecondRound:
     #: Когорта первой модели: в её строку пишется исход.
     first: Cohort
     caps: Callable[[AsyncSession], Awaitable[None]]
-    spend: Callable[[AsyncSession, int], Awaitable[None]]
+    #: Фиксация суда: счёт вызова модели записал сам вызов (`shared/llm.post_chat`).
+    spend: Callable[[AsyncSession], Awaitable[None]]
     stopped: str = ""
 
     @property
@@ -366,7 +367,7 @@ class SecondRound:
         tally.add(self.model, again)
         spent = first.tokens + again.tokens
         if again.advice is None:
-            await self.spend(session, again.tokens)
+            await self.spend(session)
             return dataclasses.replace(first, tokens=spent, no_credits=again.no_credits)
         facts = dataclasses.replace(
             first.facts,
@@ -376,7 +377,7 @@ class SecondRound:
         )
         ruled = await _note(session, number, facts, catalog_donor=catalog_donor)
         tally.accepted += ruled.rule == SECOND_RULE
-        await self.spend(session, again.tokens)
+        await self.spend(session)
         return dataclasses.replace(
             first,
             advice=ruled.advice,
@@ -392,7 +393,7 @@ def of_pass(
     client: JudgeClient,
     *,
     caps: Callable[[AsyncSession], Awaitable[None]],
-    spend: Callable[[AsyncSession, int], Awaitable[None]],
+    spend: Callable[[AsyncSession], Awaitable[None]],
 ) -> SecondRound | None:
     """Второй круг для прохода с этим клиентом первой модели: вторая модель — на том же HTTP-клиенте
     и с тем же ключом. Не задана — `None`: прохода это не меняет."""
