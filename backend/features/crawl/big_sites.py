@@ -61,6 +61,7 @@ from backend.features.ahrefs.units import (
 )
 from backend.features.core import usage
 from backend.features.core.domain import Stage, Verdict
+from backend.features.core.models.ops import USAGE_ESTIMATED
 from backend.features.crawl.denylist import Denial, DenyReason
 from backend.features.crawl.scoring import Candidate
 from backend.features.donors.collect import parse_domain_rating
@@ -162,10 +163,14 @@ def journal(session: AsyncSession, spent: UsageCollector) -> None:
 
     Звать после каждого пересчёта, а не раз в конце: кап следующего пакета считается
     по журналу (`runs/budget.units_free`), и пакеты одного запуска иначе не видели бы
-    купленного друг другом.
+    купленного друг другом. Ответ потерян (`cost.lost`) — строка оценкой по смете.
     """
     for operation, cost in spent.drain():
-        usage.record(session, operation=operation, units=cost.billable, stage=Stage.ADVERTISERS)
+        entry = usage.record(
+            session, operation=operation, units=cost.billable, stage=Stage.ADVERTISERS
+        )
+        if cost.lost:
+            entry.state = USAGE_ESTIMATED
 
 
 async def ahrefs_ratings(

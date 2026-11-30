@@ -35,6 +35,7 @@ import httpx
 
 from backend.config import ahrefs as cfg
 from backend.features.ahrefs import refdomains as links
+from backend.features.ahrefs import units as price
 from backend.features.ahrefs.units import MAX_BATCH_TARGETS, UnitsCost
 from backend.shared.net.retry import NO_CONNECTION, reason_of, unsent
 
@@ -164,7 +165,11 @@ class AhrefsClient:
             "targets": [{"url": h, "mode": "subdomains", "protocol": "both"} for h in hosts],
         }
         return await self._request(
-            "POST", "/v3/batch-analysis/batch-analysis", operation="batch_metrics", json=payload
+            "POST",
+            "/v3/batch-analysis/batch-analysis",
+            operation="batch_metrics",
+            worst=price.batch_cost(len(hosts), price.batch_units(select)),
+            json=payload,
         )
 
     async def metrics_by_country(self, host: str, date: str, *, top_n: int = 5) -> Response:
@@ -187,7 +192,11 @@ class AhrefsClient:
             "limit": top_n,
         }
         return await self._request(
-            "GET", "/v3/site-explorer/metrics-by-country", operation="by_country", params=params
+            "GET",
+            "/v3/site-explorer/metrics-by-country",
+            operation="by_country",
+            worst=price.by_country_cost(top_n),
+            params=params,
         )
 
     async def limits_and_usage(self) -> dict[str, Any]:
@@ -232,7 +241,11 @@ class AhrefsClient:
             "select": "position,url",
         }
         return await self._request(
-            "GET", "/v3/serp-overview/serp-overview", operation="serp", params=params
+            "GET",
+            "/v3/serp-overview/serp-overview",
+            operation="serp",
+            worst=price.UNITS_SERP_OVERVIEW,
+            params=params,
         )
 
     async def refdomains(
@@ -270,14 +283,27 @@ class AhrefsClient:
             "limit": limit,
         }
         return await self._request(
-            "GET", links.PATH, operation=links.OPERATION, rows_key=links.ROWS_KEY, params=params
+            "GET",
+            links.PATH,
+            operation=links.OPERATION,
+            worst=links.list_units(limit, links.row_units(links.SELECT, where.fields)),
+            rows_key=links.ROWS_KEY,
+            params=params,
         )
 
     async def _request(
-        self, method: str, path: str, *, operation: str, rows_key: str | None = None, **kwargs: Any
+        self,
+        method: str,
+        path: str,
+        *,
+        operation: str,
+        worst: int,
+        rows_key: str | None = None,
+        **kwargs: Any,
     ) -> Response:
-        """Запрос с повторами и расходом. `rows_key` — под каким ключом ответ кладёт строки,
-        когда метод его называет (`_rows`)."""
+        """Запрос с повторами и расходом. `worst` — цена запроса по смете: её пишет журнал,
+        когда ответ потерян (`UnitsCost.lost_call`). `rows_key` — под каким ключом ответ кладёт
+        строки, когда метод его называет (`_rows`)."""
         last_error: Exception | None = None
         #: Что сказала последняя неудачная попытка — без имени операции: оно
         #: стоит в начале итоговой строки один раз.
@@ -307,7 +333,7 @@ class AhrefsClient:
                     # Не собран у нас — повтор соберёт так же, а текст
                     # исключения несёт заголовок с ключом.
                     raise AhrefsError(f"{operation}: {reason_of(exc)}", permanent=True) from None
-                raise _lost(operation, exc) from exc
+                raise self._lost(operation, exc, worst) from exc
 
             # Расход считаем до разбора тела: неудачный запрос тоже списывает.
             cost = UnitsCost.from_headers(response.headers)
@@ -356,23 +382,26 @@ class AhrefsClient:
             f"{operation}: не удалось, попыток: {MAX_ATTEMPTS} — {last_reason}", status=last_status
         ) from last_error
 
+    def _lost(self, operation: str, exc: httpx.HTTPError, worst: int) -> AhrefsError:
+        """Запрос мог дойти, а ответа нет: `AhrefsError` без повтора.
 
-def _lost(operation: str, exc: httpx.HTTPError) -> AhrefsError:
-    """Запрос мог дойти, а ответа нет: `AhrefsError` без повтора.
-
-    Заголовков цены нет, и записать в журнал нечего: остаток всё равно считает сам Ahrefs
-    (`limits_and_usage`), а строка лога говорит, откуда в нём разница с журналом.
-    """
-    reason = reason_of(exc)
-    logger.warning(
-        "Ahrefs %s: ответ потерян (%s) — запрос мог быть оплачен, трата не учтена",
-        operation,
-        reason,
-    )
-    return AhrefsError(
-        f"{operation}: ответ Ahrefs потерян, запрос мог быть оплачен, поэтому не повторён — "
-        f"{reason}"
-    )
+        Заголовков цены нет: расход получает цену по смете строкой-оценкой (`UnitsCost.lost_call`,
+        до 30.11.2026 не писал ничего), а точный остаток по-прежнему считает сам Ahrefs
+        (`limits_and_usage`).
+        """
+        if self.on_usage is not None:
+            self.on_usage(operation, UnitsCost.lost_call(worst))
+        reason = reason_of(exc)
+        logger.warning(
+            "Ahrefs %s: ответ потерян (%s) — запрос мог быть оплачен, в расход — оценка %s юн.",
+            operation,
+            reason,
+            worst,
+        )
+        return AhrefsError(
+            f"{operation}: ответ Ahrefs потерян, запрос мог быть оплачен, поэтому не повторён — "
+            f"{reason}"
+        )
 
 
 def _raise_for_status(response: httpx.Response, operation: str) -> None:
