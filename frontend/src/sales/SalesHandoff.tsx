@@ -1,5 +1,6 @@
 /**
- * «Передать телемаркетологу» — под лентой переписки продаж, у ответа, который ждёт человека.
+ * «Передать в CRM» — под лентой переписки продаж: сделка в Kommo и сообщение телемаркетологу в
+ * Telegram.
  *
  * Слово владельца 26.10.2026: ответ лида с телефоном модель разобрала неуверенно, ответ ждал
  * человека, а передать лида было нечем — у переписки продаж нет формы решения (`ThreadPage`:
@@ -11,13 +12,14 @@
  * службы поддержки, принятый ответом человека, и пустой ответ передавать некому. Карточка поэтому
  * называется по ответу — «Ждёт человека · ответ …», а не по передаче.
  *
- * **Где и когда.** Карточкой под лентой, как форма решения доноров (`ReplyDecision`): одна на
- * переписку и только у ответа, который ждёт человека. У переписки без ожидания кнопки нет: ответ
- * уже разобран путём вида — отписка (звонить тому, кто просил не писать, нельзя), «не сейчас»,
- * «пишите другому» (другой человек), — а карточка под каждой такой перепиской отнимала бы место
- * у ленты (UI_RULES, 10.10.2026: лента — главное на экране). Передача уже есть — вместо кнопки
- * строка состояния «Передан телемаркетологу <дата>: Kommo — …, Telegram — …» словами сервера;
- * сбой Kommo или недоставленное сообщение — янтарной плашкой: нужно внимание.
+ * **Где и когда.** Карточкой под лентой, как форма решения доноров (`ReplyDecision`), одна на
+ * переписку. У ответа, который ждёт человека, — «Ждёт человека · ответ …» с «Передать в CRM» и
+ * «Закрыть без ответа». **У переписки, где лид ответил, а ответ уже разобран** (закрыт без ответа,
+ * «пишите другому», «не сейчас»), — одна строка с «Передать в CRM» (слово владельца 30.11.2026:
+ * лида, ответившего письмом, передают и после разбора). Отписавшемуся — нет:
+ * звонить тому, кто просил не писать, нельзя (сервер откажет и сам, `handoff_manual`). Передача
+ * уже есть — вместо кнопки строка состояния «Передан в CRM <дата>: Kommo — …, Telegram — …»
+ * словами сервера; сбой Kommo или недоставленное сообщение — янтарной плашкой: нужно внимание.
  *
  * **Нажатие — с подтверждением у кнопки** (`ConfirmPopover`): лид уходит наружу, и писем продаж
  * ему больше нет. Пока запрос идёт — кнопка занята; итог — словами под кнопкой и уведомлением;
@@ -59,8 +61,8 @@ export const SETTLE_FOR_MS = 2 * 60 * 1000;
 const TROUBLE_KOMMO: ReadonlySet<string> = new Set(['retry', 'unconfirmed', 'failed']);
 
 const ASK =
-  'Передать лида телемаркетологу? Уйдут сделка в Kommo и сообщение в Telegram; писем продаж ' +
-  'лиду больше не будет, ответы переписки перестанут ждать человека.';
+  'Передать лида в CRM? Уйдут сделка в Kommo и сообщение телемаркетологу в Telegram; писем ' +
+  'продаж лиду больше не будет, ответы переписки перестанут ждать человека.';
 
 /** Передача ещё в пути: задача Kommo и Telegram не отработала, и прошло меньше двух минут. */
 export function settling(handoff: Handoff | null): boolean {
@@ -103,7 +105,7 @@ function useHandOver() {
 
 function HandoffLine({ handoff }: { handoff: Handoff }) {
   const line =
-    `Передан телемаркетологу ${formatDateTime(handoff.at)}: Kommo — ${handoff.kommo_words}, ` +
+    `Передан в CRM ${formatDateTime(handoff.at)}: Kommo — ${handoff.kommo_words}, ` +
     `Telegram — ${handoff.telegram_words}.`;
   const trouble = TROUBLE_KOMMO.has(handoff.kommo) || handoff.telegram === 'undelivered';
   return trouble ? (
@@ -142,17 +144,49 @@ function HandoffAsk({ reply, busy, closing, onConfirm, onClose }: AskProps) {
               disabled={!mayWrite || closing}
               onClick={ask}
             >
-              Передать телемаркетологу
+              Передать в CRM
             </Button>
           )}
         </ConfirmPopover>
         <CloseButton busy={closing} disabled={!mayWrite || busy} onConfirm={onClose} />
       </Group>
       {mayWrite ? null : (
-        <WriteRight what="Передаёт лида телемаркетологу или закрывает переписку без ответа" />
+        <WriteRight what="Передаёт лида в CRM или закрывает переписку без ответа" />
       )}
     </>
   );
+}
+
+/** Лид ответил, ответ уже разобран, передачи нет — одна кнопка, без «Закрыть»: закрывать нечего. */
+function HandoffOffer({ busy, onConfirm }: { busy: boolean; onConfirm: () => void }) {
+  const mayWrite = useMayWrite();
+  return (
+    <>
+      <Group>
+        <ConfirmPopover message={ASK} confirm="Передать" onConfirm={onConfirm}>
+          {(ask) => (
+            <Button
+              color="lagoon"
+              variant="light"
+              className="press"
+              loading={busy}
+              disabled={!mayWrite}
+              onClick={ask}
+            >
+              Передать в CRM
+            </Button>
+          )}
+        </ConfirmPopover>
+      </Group>
+      {mayWrite ? null : <WriteRight what="Передаёт лида в CRM" />}
+    </>
+  );
+}
+
+/** Лид ответил письмом и не просил больше не писать — его можно передать и после разбора ответа. */
+export function offerable(thread: ThreadView): boolean {
+  if (thread.card.state === 'unsubscribed') return false;
+  return thread.incoming.some((reply) => reply.kind === 'human');
 }
 
 /** Итог нажатия словами — под кнопкой, словами сервера: отказ — розой, удача — приглушённо: мятные
@@ -189,6 +223,28 @@ export function pressedOn(hand: HandMutation, threadId: number) {
   };
 }
 
+/** Что карточка показывает: передачу, ответ, который ждёт человека, кнопку после разбора — или ничего. */
+type Shown =
+  | { kind: 'line'; handoff: Handoff }
+  | { kind: 'ask'; reply: IncomingCard }
+  | { kind: 'offer' };
+
+function shownOf(thread: ThreadView, handoff: Handoff | null): Shown | null {
+  if (handoff !== null) return { kind: 'line', handoff };
+  const waiting = activeReply(thread.incoming, null);
+  if (waiting !== null) return { kind: 'ask', reply: waiting };
+  return offerable(thread) ? { kind: 'offer' } : null;
+}
+
+type Said = { said: string | null; refusal: Error | null };
+
+/** Итог под кнопками: нажатие передачи; итог закрытия — только у ответа, который ждёт: после
+ *  разбора его уже сказали уведомление и строка под ответом. */
+function outcomeOf(pressed: Said, closed: Said, shown: Shown): Said {
+  const own = shown.kind === 'offer' ? { said: null, refusal: null } : closed;
+  return { said: pressed.said ?? own.said, refusal: pressed.refusal ?? own.refusal };
+}
+
 export function SalesHandoff({ thread }: { thread: ThreadView }) {
   const threadId = thread.card.id;
   const hand = useHandOver();
@@ -198,31 +254,33 @@ export function SalesHandoff({ thread }: { thread: ThreadView }) {
   // Передача — из переписки; пока она не перечитана после нажатия — из ответа на нажатие.
   const handoff = (thread as ThreadView & ThreadHandoff).handoff ?? pressed.handoff;
   useSettling(threadId, handoff);
-  const waiting = activeReply(thread.incoming, null);
+  const shown = shownOf(thread, handoff);
+  if (shown === null) return null;
   const body =
-    handoff !== null ? (
-      <HandoffLine handoff={handoff} />
-    ) : waiting !== null ? (
+    shown.kind === 'line' ? (
+      <HandoffLine handoff={shown.handoff} />
+    ) : shown.kind === 'ask' ? (
       <HandoffAsk
-        reply={waiting}
+        reply={shown.reply}
         busy={pressed.busy}
         closing={closed.busy}
         onConfirm={() => hand.mutate(threadId)}
-        onClose={() => close.mutate({ threadId, replyId: waiting.id })}
+        onClose={() => close.mutate({ threadId, replyId: shown.reply.id })}
       />
-    ) : null;
-  if (body === null) return null;
+    ) : (
+      <HandoffOffer busy={pressed.busy} onConfirm={() => hand.mutate(threadId)} />
+    );
   return (
     <Card
       component="section"
       className="glass"
       px="md"
       py="sm"
-      aria-label={handoff !== null ? 'Передача телемаркетологу' : 'Ответ ждёт человека'}
+      aria-label={shown.kind === 'ask' ? 'Ответ ждёт человека' : 'Передача в CRM'}
     >
       <Stack gap={8} align="flex-start">
         {body}
-        <Outcome said={pressed.said ?? closed.said} refusal={pressed.refusal ?? closed.refusal} />
+        <Outcome {...outcomeOf(pressed, closed, shown)} />
       </Stack>
     </Card>
   );

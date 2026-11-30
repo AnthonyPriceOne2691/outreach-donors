@@ -1,5 +1,5 @@
 /**
- * «Передать телемаркетологу» под лентой переписки продаж — через весь экран переписки
+ * «Передать в CRM» под лентой переписки продаж — через весь экран переписки
  * (`AppRoutes`): кнопку подключает сборка экранов, «Диалоги» экранов продаж не знают.
  *
  * Сервер — записанные ответы. Ответы лидов — выдуманные, с номерами разных стран и форм записи.
@@ -23,7 +23,7 @@ import type { HandMutation } from './SalesHandoff';
 
 const NOW = new Date('2026-10-26T09:41:30+00:00');
 const PATH = '/api/sales/threads/5/handoff';
-const BUTTON = 'Передать телемаркетологу';
+const BUTTON = 'Передать в CRM';
 const REASON = 'модель: назвал другого человека, уверенность 61% ниже порога 80% — решает человек';
 
 const REPLY = {
@@ -126,7 +126,7 @@ function handed(handoff: SalesHandoff) {
 
 function line(handoff: SalesHandoff): string {
   return (
-    `Передан телемаркетологу ${formatDateTime(handoff.at)}: Kommo — ${handoff.kommo_words}, ` +
+    `Передан в CRM ${formatDateTime(handoff.at)}: Kommo — ${handoff.kommo_words}, ` +
     `Telegram — ${handoff.telegram_words}.`
   );
 }
@@ -140,7 +140,7 @@ function posts(calls: Call[]): Call[] {
   return calls.filter((call) => call.method === 'POST' && call.path === PATH);
 }
 
-describe('«Передать телемаркетологу» у ответа продаж', () => {
+describe('«Передать в CRM» у ответа продаж', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(NOW);
@@ -172,7 +172,7 @@ describe('«Передать телемаркетологу» у ответа п
     await user.click(within(card).getByRole('button', { name: BUTTON }));
     // Подтверждение у кнопки называет последствие: лид уходит наружу.
     const ask = await screen.findByRole('dialog');
-    expect(ask).toHaveTextContent('Уйдут сделка в Kommo и сообщение в Telegram');
+    expect(ask).toHaveTextContent('Уйдут сделка в Kommo и сообщение телемаркетологу в Telegram');
     await user.click(within(ask).getByRole('button', { name: 'Передать' }));
 
     // Исход — словами под кнопкой и уведомлением.
@@ -226,7 +226,7 @@ describe('«Передать телемаркетологу» у ответа п
 
     expect(await screen.findByText(line(PENDING))).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: BUTTON })).not.toBeInTheDocument();
-    const card = screen.getByRole('region', { name: 'Передача телемаркетологу' });
+    const card = screen.getByRole('region', { name: 'Передача в CRM' });
     expect(within(card).getByText(said)).toBeInTheDocument();
   });
 
@@ -283,24 +283,67 @@ describe('«Передать телемаркетологу» у ответа п
     });
     await opened();
 
-    const card = screen.getByRole('region', { name: 'Передача телемаркетологу' });
+    const card = screen.getByRole('region', { name: 'Передача в CRM' });
     expect(within(card).getByRole('alert')).toHaveTextContent(line(failed));
     expect(screen.queryByRole('button', { name: BUTTON })).not.toBeInTheDocument();
   });
 
-  it('у переписки без ждущего ответа и без передачи карточки нет', async () => {
+  it('лид ответил, ответ уже разобран, передачи нет — «Передать в CRM» без «Закрыть»; после подтверждения — передача', async () => {
+    // Слово владельца 30.11.2026: ответ закрыли без ответа, а лида передают.
     const answered = {
       ...WAITING,
       card: { ...WAITING.card, state: 'replied' },
-      incoming: [{ ...REPLY, needs_review: false, review_reason: 'не сейчас: диалог закрыт' }],
+      incoming: [
+        {
+          ...REPLY,
+          needs_review: false,
+          review_reason: 'закрыт без ответа: админ@site.com',
+          reviewed_by: 'админ@site.com',
+          reviewed_at: '2026-10-26T09:00:00+00:00',
+        },
+      ],
     };
-    serve({ 'GET /api/auth/me': { body: ADMIN }, 'GET /api/threads/5': { body: answered } });
+    let pressed = false;
+    const recorded = serve({
+      'GET /api/auth/me': { body: ADMIN },
+      'GET /api/threads/5': () => ({ body: pressed ? handed(SETTLED) : answered }),
+      [`POST ${PATH}`]: () => {
+        pressed = true;
+        return { body: { ...DONE, released: [] } };
+      },
+    });
+    const user = userEvent.setup();
     await opened();
 
-    expect(
-      screen.queryByRole('region', { name: 'Передача телемаркетологу' }),
-    ).not.toBeInTheDocument();
+    const card = screen.getByRole('region', { name: 'Передача в CRM' });
     expect(screen.queryByRole('region', { name: 'Ответ ждёт человека' })).not.toBeInTheDocument();
+    expect(
+      within(card).queryByRole('button', { name: 'Закрыть без ответа' }),
+    ).not.toBeInTheDocument();
+    await user.click(within(card).getByRole('button', { name: BUTTON }));
+    const ask = await screen.findByRole('dialog');
+    await user.click(within(ask).getByRole('button', { name: 'Передать' }));
+
+    expect(await screen.findByText(line(SETTLED))).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: BUTTON })).not.toBeInTheDocument();
+    expect(posts(recorded.calls)).toHaveLength(1);
+  });
+
+  it.each([
+    ['отписался — звонить нельзя', 'unsubscribed', 'unsubscribe'],
+    ['ответа человека нет — только автоответ', 'waiting', 'auto_reply'],
+  ])('%s: без ждущего ответа и без передачи карточки нет', async (_, state, kind) => {
+    const quiet = {
+      ...WAITING,
+      card: { ...WAITING.card, state },
+      incoming: [{ ...REPLY, kind, needs_review: false, review_reason: null }],
+    };
+    serve({ 'GET /api/auth/me': { body: ADMIN }, 'GET /api/threads/5': { body: quiet } });
+    await opened();
+
+    expect(screen.queryByRole('region', { name: 'Передача в CRM' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Ответ ждёт человека' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: BUTTON })).not.toBeInTheDocument();
   });
 
   it('у переписки доноров карточки нет', async () => {
@@ -323,7 +366,7 @@ describe('«Передать телемаркетологу» у ответа п
     expect(screen.getByRole('button', { name: 'Закрыть без ответа' })).toBeDisabled();
     expect(
       screen.getByText(
-        'Передаёт лида телемаркетологу или закрывает переписку без ответа тот, у кого есть право ' +
+        'Передаёт лида в CRM или закрывает переписку без ответа тот, у кого есть право ' +
           'отправки писем. Смотреть можно всем.',
       ),
     ).toBeInTheDocument();

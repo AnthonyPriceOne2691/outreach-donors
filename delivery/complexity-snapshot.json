@@ -3442,9 +3442,9 @@
       "worst": "write:75"
     },
     "backend/features/sales/handoff_manual.py": {
-      "lines": 244,
+      "lines": 265,
       "complexity": 8,
-      "worst": "kommo_said:212"
+      "worst": "_ready:121"
     },
     "backend/features/sales/handoff_telegram.py": {
       "lines": 246,
