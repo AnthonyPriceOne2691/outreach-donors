@@ -7,8 +7,8 @@
 - **Окно, а не партии** (`SALES_SEGMENT_JUDGE_CONCURRENCY`, своя настройка продаж — общий
   `JUDGE_CONCURRENCY` у судьи доноров): до N сайтов разом, освободилось место — берётся
   следующий. Партия ждала самый медленный сайт (главная — до 12 с на попытку), и окно стояло.
-- **Чекпоинт** — каждые `BATCH` вердиктов одной транзакцией: полосы, вердикты и строка расхода
-  `sales_segment_judge` за их токены. Сессию трогает только сам проход, задачи окна — сеть.
+- **Чекпоинт** — каждые `BATCH` вердиктов одной транзакцией: полосы и вердикты; строку расхода
+  пишет сам вызов модели (`post_chat`). Сессию трогает только сам проход, задачи окна — сеть.
 - **Потолок модели продаж** — проверка до первого сайта и после каждого чекпоинта
   (`usage.ensure_llm_within_cap`) и отказ самого вызова (строгий потолок ядра, `_land`): новые
   сайты не берутся, начатые доходят, проход встаёт словами (`JudgeTally.stopped`). Так же — нет
@@ -50,7 +50,6 @@ from backend.features.sales.hypothesis_countries import CountryPolicy
 from backend.features.sales.segment_cache import Known, cached, relabel, remember, verdict_row
 from backend.features.sales.segment_judge import (
     JUDGE_OFF,
-    OPERATION,
     PROMPT_VERSION,
     Said,
     SegmentClient,
@@ -479,14 +478,13 @@ class _Window:
         self.landed += 1
 
     async def _checkpoint(self) -> None:
-        """Полосы, вердикты и строка расхода за токены с прошлого чекпоинта — одной транзакцией."""
+        """Полосы и вердикты с прошлого чекпоинта — одной транзакцией; строку расхода за токены пишет
+        сам вызов модели (`post_chat`)."""
         if not self.landed and self.tally.tokens == self.spent:
             return
         await self.sink.flush(self.session, self.ask.moment)
         await remember(self.session, self.rows)
         await relabel(self.session, self.relabeled)
-        if self.tally.tokens > self.spent:
-            usage.record(self.session, operation=OPERATION, units=self.tally.tokens - self.spent)
         await self.session.commit()
         self.rows, self.relabeled = [], []
         self.landed, self.spent, self.cap_checked = 0, self.tally.tokens, False

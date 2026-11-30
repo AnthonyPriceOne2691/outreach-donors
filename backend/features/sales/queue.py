@@ -305,7 +305,7 @@ async def _prepare(
         row.lead.id,
         sales_cfg.REWRITE_ATTEMPTS,
         lambda: _within_cap(session, report),
-        corridor.Spend(session),
+        corridor.Spend(),
     )
     first = plan.chain.steps[letter.template_step(FIRST_STEP)]
     try:

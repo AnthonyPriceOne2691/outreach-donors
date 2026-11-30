@@ -71,7 +71,6 @@ from backend.features.sales.hypothesis_countries import CountryPolicy, policy_of
 from backend.features.sales.hypothesis_kinds import kinds_of
 from backend.features.sales.models import SalesHypothesisModel, SalesStoplistModel
 from backend.features.sales.segment_judge import (
-    OPERATION,
     SegmentClient,
     SegmentVerdict,
     segment_digest,
@@ -270,7 +269,7 @@ async def read_scope(
         tally.stopped = NO_CREDITS
         return None
     entry = segment_scope.entry(digest, found, asked.tokens)
-    await segment_scope.write(session, run, entry, operation=OPERATION)
+    await segment_scope.write(session, run, entry)
     return found if isinstance(found, Scope) else None
 
 

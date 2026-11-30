@@ -55,11 +55,7 @@ import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
-from sqlalchemy.ext.asyncio import AsyncSession
-
 from backend.config import outreach as outreach_cfg
-from backend.features.core import usage
-from backend.features.core.models.ops import UsageRecordModel
 from backend.features.letters import compose, guards, selection
 from backend.features.letters.rewrite import Personalization, RewriteClient, RewriteResult
 from backend.features.letters.uniqueness import (
@@ -69,7 +65,6 @@ from backend.features.letters.uniqueness import (
     percent_text,
 )
 from backend.features.sales.chain_text import FIRST_STEP
-from backend.features.sales.usage_cap import LETTER_REWRITE
 
 logger = logging.getLogger(__name__)
 
@@ -267,24 +262,15 @@ def _dropped(chosen: selection.Selection | None) -> list[str]:
 
 
 class Spend:
-    """Расход письма одной строкой журнала расхода: первая трата заводит строку, следующие
-    дописывают в неё. Сессия сбрасывает строку в базу до запроса потолка (autoflush), и
-    потолок перед следующим вызовом видит и трату этого письма. Письмо — лида целиком: первое
-    и его добивки (`followup_texts.py`) пишут в одну строку."""
+    """Токены письма — в отчёт сборки. Строку расхода пишет сам вызов модели (`post_chat`: резерв → факт, 30.11.2026), и потолок
+    перед следующим вызовом её видит. Письмо — лида целиком: первое и его добивки
+    (`followup_texts.py`)."""
 
-    def __init__(self, session: AsyncSession) -> None:
-        self._session = session
-        self._entry: UsageRecordModel | None = None
+    def __init__(self) -> None:
         self.tokens = 0
 
     def add(self, tokens: int) -> None:
-        if not tokens:
-            return
         self.tokens += tokens
-        if self._entry is None:
-            self._entry = usage.record(self._session, operation=LETTER_REWRITE, units=tokens)
-        else:
-            self._entry.units = self.tokens
 
 
 def _journal(
