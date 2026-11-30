@@ -605,6 +605,50 @@ class TestTaskNumbers:
         assert set(watch.tasks) == {"старый", "новый"}
 
 
+class TestPaidTasks:
+    """Цена задачи — один раз на всю покупку, сколько бы попыток её ни забирали (`SerpWatch.paid`):
+    вызывающий, записавший расход до повтора, называет её задачи — повтор их не считает."""
+
+    async def test_a_task_whose_price_is_recorded_is_polled_and_not_counted_again(self) -> None:
+        site = Provider(results={"к": [_organic(1, "https://a.com/")]})
+        site._ids["task-old"] = "к"
+        provider = _provider(site)
+
+        out = await provider.search(
+            ["к"], "us", watch=SerpWatch(tasks={"к": "task-old"}, paid={"task-old"})
+        )
+
+        assert [r.url for r in out["к"]] == ["https://a.com/"]
+        assert provider.spent == 0  # ответ забора повторяет цену задачи — она уже записана
+
+    async def test_a_task_of_the_last_try_without_a_recorded_price_is_counted_once(self) -> None:
+        """Прошлая попытка оборвалась вместе с процессом, цены не записав: забор её считает."""
+        site = Provider(results={"к": []})
+        site._ids["task-old"] = "к"
+        provider = _provider(site)
+        watch = SerpWatch(tasks={"к": "task-old"})
+
+        await provider.search(["к"], "us", watch=watch)
+
+        assert provider.spent == pytest.approx(TASK_COST)
+        assert watch.paid == {"task-old"}
+
+    async def test_posted_tasks_are_named_paid_even_if_they_never_come(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr("backend.features.serp.dataforseo.cfg.POLL_INTERVAL_S", 0)
+        monkeypatch.setattr("backend.features.serp.dataforseo.cfg.POLL_ATTEMPTS", 2)
+        site = Provider(results={"к": []}, queue_rounds=100)
+        provider = _provider(site)
+        watch = SerpWatch()
+
+        out = await provider.search(["к"], "us", watch=watch)
+
+        assert "к" not in out  # не дождались — ключа нет в ответе
+        assert watch.paid == {"task-0-к"}  # цена — в ответе постановки
+        assert provider.spent == pytest.approx(TASK_COST)
+
+
 #: Тела задачи, снятые с адаптера до страниц со смещением (ключ «к», рынок «us»).
 #: Умолчание обязано отправлять их байт в байт: доноры смещения не просят.
 BEFORE_OFFSET: dict[tuple[SerpMode, int], str] = {

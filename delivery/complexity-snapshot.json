@@ -3892,9 +3892,9 @@
       "worst": "remembered:151"
     },
     "backend/features/sales/segment_serp.py": {
-      "lines": 314,
-      "complexity": 8,
-      "worst": "_rows:166"
+      "lines": 429,
+      "complexity": 12,
+      "worst": "collect:257"
     },
     "backend/features/sales/segment_sites.py": {
       "lines": 328,
@@ -4072,7 +4072,7 @@
       "worst": "_take_organic:87"
     },
     "backend/features/serp/dataforseo.py": {
-      "lines": 495,
+      "lines": 499,
       "complexity": 9,
       "worst": "_post:258"
     },
@@ -4107,9 +4107,9 @@
       "worst": "mode_of:46"
     },
     "backend/features/serp/protocol.py": {
-      "lines": 237,
+      "lines": 245,
       "complexity": 4,
-      "worst": "posted:179"
+      "worst": "posted:187"
     },
     "backend/features/topics/__init__.py": {
       "lines": 1,
