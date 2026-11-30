@@ -41,7 +41,7 @@ import httpx
 from backend.config import contacts as cfg
 from backend.features.contacts.quality import Candidate
 from backend.features.core.domain import ContactSource, ContactStatus
-from backend.shared.net.retry import RETRY_STATUSES, reason_of, unsent, with_retries
+from backend.shared.net.retry import link_words, reason_of, unsent, unstarted, with_retries
 
 logger = logging.getLogger(__name__)
 
@@ -218,9 +218,11 @@ def transient(response: httpx.Response) -> bool:
 
     Маркер раньше кода, как у разбора отказа (`_raise_refusal`): закрытая учётка и кончившаяся
     квота повтором не лечатся, частота — лечится, незнакомый маркер на 429 частотой не
-    считается. Остальное судит код, как у других провайдеров (`RETRY_STATUSES`): 5xx с любым
-    иным маркером — перегрузка (ревью продаж #358). Публичная — проверка адресов продаж
-    повторяет тем же правилом (`with_retries(retry_when=transient)`)."""
+    считается. Остальное судит код по правилу платного вызова (`net.retry.unstarted`, слово
+    владельца 30.11.2026): повтор — только частота и перегрузка (429, 503); 500, 502 и 504 —
+    нет: вызов платный (поиск, проверка), а списывает ли Hunter кредит за ответ 5xx, его
+    документация не говорит — шлюз мог ответить после выполненного запроса. Публичная —
+    проверка адресов продаж повторяет тем же правилом (`with_retries(retry_when=transient)`)."""
     if response.status_code < 400:
         return False
     try:
@@ -228,7 +230,7 @@ def transient(response: httpx.Response) -> bool:
     except ValueError:
         # Не JSON (заглушка прокси) — маркера нет, судит код; разбор ниже назовёт формат.
         logger.info("платный сервис: ответ %s не JSON — повтор решает код", response.status_code)
-        return response.status_code in RETRY_STATUSES
+        return unstarted(response)
     marker = _error_id(body)[0] if isinstance(body, dict) else ""
     if marker in PERMANENT_MARKERS:
         return False
@@ -237,7 +239,7 @@ def transient(response: httpx.Response) -> bool:
     # Незнакомый маркер на 429 за частоту не выдаём: так пряталась закрытая учётка (22.09.2026).
     if marker and response.status_code == 429:
         return False
-    return response.status_code in RETRY_STATUSES
+    return unstarted(response)
 
 
 def _raise_refusal(body: dict[str, Any], status: int) -> None:
@@ -359,7 +361,7 @@ class HunterProvider:
             )
         except httpx.HTTPError as exc:
             # Без цепочки у несобранного запроса: в тексте исключения ключ.
-            error = ProviderError(f"сеть до провайдера не дошла: {reason_of(exc)}")
+            error = ProviderError(f"{link_words(exc)}: {reason_of(exc)}")
             raise error from None if unsent(exc) else exc
 
         if response.status_code == httpx.codes.UNAUTHORIZED:

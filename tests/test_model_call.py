@@ -21,7 +21,9 @@ class NoCalls:
 
 @pytest.mark.parametrize("key", ["", "   ", "\n"])
 async def test_no_key_is_a_permanent_refusal_without_a_call(key: str) -> None:
-    answer = await post_chat(NoCalls(), api_key=key, payload={}, topic="проверка")  # type: ignore[arg-type]
+    answer = await post_chat(
+        NoCalls(), api_key=key, payload={}, topic="проверка", operation="site_judge"
+    )  # type: ignore[arg-type]
 
     assert isinstance(answer, Refusal)
     assert answer.permanent
@@ -40,7 +42,13 @@ async def test_a_request_httpx_cannot_build_is_permanent() -> None:
             calls.append(1)
             raise httpx.LocalProtocolError("Illegal header value b'Bearer sk x'")
 
-    answer = await post_chat(Broken(), api_key="sk x", payload={}, topic="проверка")  # type: ignore[arg-type]
+    answer = await post_chat(
+        Broken(),  # type: ignore[arg-type]
+        api_key="sk x",  # pragma: allowlist secret
+        payload={},
+        topic="проверка",
+        operation="site_judge",
+    )
 
     assert isinstance(answer, Refusal)
     assert answer.permanent
@@ -55,7 +63,13 @@ async def test_a_dropped_connection_is_still_worth_repeating() -> None:
         async def post(self, *args: object, **kwargs: object) -> httpx.Response:
             raise httpx.ConnectError("обрыв")
 
-    answer = await post_chat(Dropped(), api_key="sk-test", payload={}, topic="проверка")  # type: ignore[arg-type]
+    answer = await post_chat(
+        Dropped(),  # type: ignore[arg-type]
+        api_key="sk-test",  # pragma: allowlist secret
+        payload={},
+        topic="проверка",
+        operation="site_judge",
+    )
 
     assert isinstance(answer, Refusal)
     assert answer.kind is RefusalKind.NETWORK

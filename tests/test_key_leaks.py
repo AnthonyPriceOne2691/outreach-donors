@@ -40,7 +40,9 @@ async def test_model_refusal_and_log_carry_no_key(caplog: pytest.LogCaptureFixtu
     http = httpx.AsyncClient(transport=httpx.MockTransport(unsendable))
 
     with caplog.at_level(logging.DEBUG):
-        refusal = await post_chat(http, api_key=SENT, payload={}, topic="проба")
+        refusal = await post_chat(
+            http, api_key=SENT, payload={}, topic="проба", operation="site_judge"
+        )
     await http.aclose()
 
     assert isinstance(refusal, Refusal)

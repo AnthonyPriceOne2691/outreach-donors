@@ -183,7 +183,9 @@ REFUSALS: dict[str, tuple[Callable[[], Reply], str]] = {
 
 async def _chat(provider: Provider) -> Any:
     async with httpx.AsyncClient(transport=httpx.MockTransport(provider)) as http:
-        return await post_chat(http, api_key=KEY, payload={"model": MODEL}, topic="тест")
+        return await post_chat(
+            http, api_key=KEY, payload={"model": MODEL}, topic="тест", operation="site_judge"
+        )
 
 
 # --- 429 двух видов, 402 -----------------------------------------------------------------------

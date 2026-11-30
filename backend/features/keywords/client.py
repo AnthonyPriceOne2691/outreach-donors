@@ -37,6 +37,8 @@ logger = logging.getLogger(__name__)
 
 #: Тема для логов: по ней видно, что именно осталось несделанным.
 TOPIC = "ключи"
+#: Операция расхода вызова (сборка пула ключей, `api/keywords/routes`): ей пишется резерв до вызова (`llm.post_chat`).
+OPERATION = "keywords"
 
 #: Запас токенов на фразу. Рассуждающая модель тратит их и на размышление,
 #: поэтому ей нужно кратно больше — при нехватке ответ обрывается.
@@ -169,6 +171,7 @@ class KeygenClient:
             api_key=self._api_key,
             payload=build_payload(self._model, ask),
             topic=TOPIC,
+            operation=OPERATION,
         )
         if isinstance(body, Refusal):
             self._remember(body)

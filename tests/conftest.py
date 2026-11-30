@@ -48,12 +48,14 @@ from backend.features.contacts.mx import MailRoute
 from backend.features.core import (
     llm_caps,
     models,  # noqa: F401  — регистрирует таблицы
+    usage,
 )
 from backend.features.core.domain import (
     ContactSource,
     DonorStatus,
     SenderStatus,
     Stage,
+    UsageProvider,
     UserRole,
 )
 from backend.features.core.models.access import UserModel
@@ -63,7 +65,7 @@ from backend.features.core.models.outreach import SenderModel
 from backend.features.letters import recipient_dns
 from backend.features.ops import funds_watch, hunter_watch, key_watch, model_watch, silence
 from backend.features.serp import funds
-from backend.shared import llm_marks
+from backend.shared import llm_marks, llm_spend
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from redis.exceptions import ConnectionError as RedisConnectionError
@@ -810,3 +812,44 @@ def model_marks(monkeypatch: pytest.MonkeyPatch) -> MarkStore:
     monkeypatch.setattr(llm_marks, "complaints", llm_marks.Complaints())
     monkeypatch.setattr(model_watch, "LAST", model_watch.Last())
     return store
+
+
+class HoldBook:
+    """Учёт резервов вызовов модели в памяти теста (`shared/llm_spend.py`): резерв, расчёт и что
+    осталось. Операция резерва проверяется, как у ядра (`core/usage_holds.LEDGER`): только операция
+    модели — иначе место вызова с опечаткой прошло бы тесты и упало бы на проде."""
+
+    def __init__(self) -> None:
+        self.holds: dict[int, llm_spend.Hold] = {}
+        self.states: dict[int, str] = {}
+        self.down = False
+
+    async def reserve(self, hold: llm_spend.Hold) -> int:
+        if self.down:
+            raise ConnectionRefusedError("выдуманная база учёта не отвечает")
+        assert usage.OPERATION_PROVIDERS.get(hold.operation) is UsageProvider.LLM, hold.operation
+        number = len(self.holds) + 1
+        self.holds[number], self.states[number] = hold, "reserved"
+        return number
+
+    async def release(self, hold_id: int) -> None:
+        self.states[hold_id] = "released"
+
+    async def keep(self, hold_id: int) -> None:
+        self.states[hold_id] = "estimated"
+
+    def kept(self) -> list[llm_spend.Hold]:
+        return [self.holds[n] for n, state in self.states.items() if state == "estimated"]
+
+    def open(self) -> list[llm_spend.Hold]:
+        return [self.holds[n] for n, state in self.states.items() if state == "reserved"]
+
+
+@pytest.fixture(autouse=True)
+def model_holds(monkeypatch: pytest.MonkeyPatch) -> HoldBook:
+    """Резервы вызовов модели (`shared/llm_spend.py`) — в памяти теста, свои у каждого: ядро
+    расхода подключает учёт при импорте, и пишет он своей сессией из настроек, а не в базу теста.
+    Тест самого учёта (`test_model_holds.py`) зовёт ядро напрямую."""
+    book = HoldBook()
+    monkeypatch.setattr(llm_spend, "_ledger", [book])
+    return book

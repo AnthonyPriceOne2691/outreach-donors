@@ -51,6 +51,8 @@ logger = logging.getLogger(__name__)
 
 #: Тема для логов.
 LOG_TOPIC = "тематика сайта"
+#: Операция расхода вызова (тематика, `topics/step.TOPIC_OPERATION`): ей пишется резерв до вызова (`llm.post_chat`).
+OPERATION = "site_topic"
 
 #: Версия промпта и списка тем. Ложится на домен рядом с моделью: тема прежней версии —
 #: несвежая, и точность против человека считается по версии, не смешивая старое с новым.
@@ -242,6 +244,7 @@ async def classify(
         api_key=api_key if api_key is not None else llm_cfg.API_KEY,
         payload=build_payload(chosen, host, text.text),
         topic=LOG_TOPIC,
+        operation=OPERATION,
     )
     if isinstance(answer, Refusal):
         logger.warning("%s: %s (%s)", LOG_TOPIC, answer, host)

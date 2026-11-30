@@ -20,6 +20,7 @@ from sqlalchemy import (
     String,
     and_,
     or_,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql.elements import ColumnElement
@@ -28,6 +29,10 @@ from backend.features.core.domain import Stage, SuppressionReason, UsageProvider
 from backend.features.core.models._mixins import SetByMixin, TimestampedMixin
 from backend.features.core.models._mixins import sql_enum as _enum
 from backend.shared.database.base import Base
+
+#: Состояния строки расхода (`UsageRecordModel.state`): счёт провайдера, резерв вызова «в пути»,
+#: резерв, оставленный оценкой.
+USAGE_FACT, USAGE_RESERVED, USAGE_ESTIMATED = "fact", "reserved", "estimated"
 
 
 class UsageRecordModel(TimestampedMixin, Base):
@@ -54,11 +59,31 @@ class UsageRecordModel(TimestampedMixin, Base):
     #: к расходу Этапа 2). Пусто — общая на все этапы (отправка письма) или этап не назван:
     #: операцию делят этапы, а вызов его не сказал, либо строка старше 12.10.2026.
     stage: Mapped[Stage | None] = mapped_column(_enum(Stage), nullable=True)
+    #: Чья это цифра (28.11.2026, `core/usage.py`): `fact` — счёт провайдера; `reserved` —
+    #: резерв худшего случая вызова модели «в пути»; `estimated` — резерв, оставленный оценкой:
+    #: провайдер мог взять деньги, а счёта нет. Потолки считают все три.
+    state: Mapped[str] = mapped_column(
+        String(16), nullable=False, default=USAGE_FACT, server_default=USAGE_FACT
+    )
+    #: Метка вызова модели, ушедшая провайдеру (`X-Client-Request-Id`): у резерва и оценки.
+    call_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    #: Срок резерва: позже незакрытый резерв — оценка (`core/usage_holds.expire`).
+    deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
         # Основной запрос — «сколько потрачено за месяц по провайдеру».
         Index("idx_usage_provider_created", "provider", "created_at"),
         Index("idx_usage_run_id", "run_id"),
+        CheckConstraint(
+            f"state IN ('{USAGE_FACT}', '{USAGE_RESERVED}', '{USAGE_ESTIMATED}')",
+            name="ck_usage_state",
+        ),
+        # Сторож ищет просроченные резервы раз в минуту — только среди резервов.
+        Index(
+            "idx_usage_reserved_deadline",
+            "deadline",
+            postgresql_where=text(f"state = '{USAGE_RESERVED}'"),
+        ),
     )
 
 

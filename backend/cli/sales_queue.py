@@ -29,6 +29,7 @@ from backend.features.sales import hypotheses, queue
 from backend.features.sales.chain_text import STEP_TITLES
 from backend.features.sales.corridor import LetterLine
 from backend.features.sales.queue_report import QueueReport
+from backend.features.sales.usage_cap import LETTER_REWRITE
 
 EXIT_OK = 0
 #: Гипотезы с таким именем нет — чинится в доводах (как у остальных команд продаж).
@@ -48,7 +49,7 @@ async def cmd_sales_queue(args: argparse.Namespace) -> int:
     """Собрать очередь писем продаж гипотезы."""
     check_storage()
     engine = create_async_engine(storage.DSN)
-    rewriter = RewriteClient()
+    rewriter = RewriteClient(operation=LETTER_REWRITE)  # резерв — в части продаж
     try:
         async with async_sessionmaker(engine, expire_on_commit=False)() as session:
             return await run_sales_queue(session, rewriter, args.hypothesis, args.limit)

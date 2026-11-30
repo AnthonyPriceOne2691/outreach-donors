@@ -73,7 +73,7 @@ from backend.features.core.models.outreach import MessageModel
 from backend.features.letters.chain import FIRST_STEP
 from backend.features.sales import hunter_codes
 from backend.features.sales.models import LeadStatus, SalesLeadModel, SalesThreadModel
-from backend.shared.net.retry import RateLimiter, reason_of, unsent, with_retries
+from backend.shared.net.retry import RateLimiter, link_words, reason_of, unsent, with_retries
 
 logger = logging.getLogger(__name__)
 
@@ -252,7 +252,7 @@ class HunterVerifier:
         except httpx.HTTPError as exc:
             # Несобранный запрос — без цепочки причин: текст такого исключения
             # несёт заголовок целиком, а в нём ключ (`net.retry.reason_of`).
-            error = ProviderError(f"сеть до провайдера не дошла: {reason_of(exc)}")
+            error = ProviderError(f"{link_words(exc)}: {reason_of(exc)}")
             raise error from None if unsent(exc) else exc
 
 

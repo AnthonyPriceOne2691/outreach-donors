@@ -37,7 +37,7 @@ from backend.features.contacts.provider import (
     _raise_refusal,
     transient,
 )
-from backend.shared.net.retry import RateLimiter, reason_of, unsent, with_retries
+from backend.shared.net.retry import RateLimiter, link_words, reason_of, unsent, with_retries
 
 logger = logging.getLogger(__name__)
 
@@ -153,7 +153,7 @@ class HunterVerifier:
             )
         except httpx.HTTPError as exc:
             # Несобранный запрос — без цепочки причин: в тексте такого исключения ключ.
-            error = ProviderError(f"сеть до провайдера не дошла: {reason_of(exc)}")
+            error = ProviderError(f"{link_words(exc)}: {reason_of(exc)}")
             raise error from None if unsent(exc) else exc
 
 

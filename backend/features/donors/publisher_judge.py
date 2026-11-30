@@ -66,6 +66,8 @@ logger = logging.getLogger(__name__)
 
 #: Тема для логов: по ней видно, что именно осталось несделанным.
 TOPIC = "судья площадки"
+#: Операция расхода вызова (судья площадки, `runs/judge_stage.JUDGE_OPERATION`): ей пишется резерв до вызова (`llm.post_chat`).
+OPERATION = "site_judge"
 
 
 class Intent(StrEnum):
@@ -372,6 +374,7 @@ async def judge_host(
         api_key=api_key if api_key is not None else llm_cfg.API_KEY,
         payload=build_payload(chosen, host, text),
         topic=TOPIC,
+        operation=OPERATION,
     )
     if isinstance(answer, Refusal):
         logger.warning("%s: %s (%s)", TOPIC, answer, host)
@@ -436,6 +439,7 @@ async def arbitrate(
         api_key=api_key if api_key is not None else llm_cfg.API_KEY,
         payload=build_payload(chosen, host, text, system=ARBITER_SYSTEM, label="Текст"),
         topic=TOPIC,
+        operation=OPERATION,
     )
     if isinstance(answer, Refusal):
         logger.warning("%s, арбитр: %s (%s)", TOPIC, answer, host)

@@ -42,6 +42,8 @@ from backend.shared.llm import (
 logger = logging.getLogger(__name__)
 
 TOPIC = "переадресация лида"
+#: Операция расхода вызова (переадресация, `letters/redirect_letter`): ей пишется резерв до вызова (`llm.post_chat`).
+OPERATION = "lead_redirect"
 
 #: Версия подсказки — меняется при КАЖДОЙ правке `prompts/redirect.md`: снимок ответа модели
 #: (`lead_redirects.model_answer`) сверяется по ней.
@@ -182,7 +184,9 @@ class RedirectClient(ModelClient):
             logger.error("%s: %s", TOPIC, LEAKED)
             return Asked(redirect=False, trouble=LEAKED)
         payload = build_payload(self._model, text=hidden, subject=topic)
-        body = await post_chat(self._http, api_key=self._api_key, payload=payload, topic=TOPIC)
+        body = await post_chat(
+            self._http, api_key=self._api_key, payload=payload, topic=TOPIC, operation=OPERATION
+        )
         if isinstance(body, Refusal):
             return Asked(redirect=False, trouble=str(body), retry=True)
         return judged(content_of(body, topic=TOPIC), masker.labels, hidden, tokens=tokens_of(body))
