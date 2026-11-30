@@ -308,12 +308,18 @@ async def _prepare(
         corridor.Spend(session),
     )
     first = plan.chain.steps[letter.template_step(FIRST_STEP)]
-    tried = await writer.write(letter.rendered(first, plan.values))
-    signed = _signed(tried, signer)
-    later = Built()
-    if isinstance(signed, compose.Letter):
-        later = await build_followups(writer, plan.chain, plan.values)
-    report.tokens_spent += writer.spend.tokens
+    try:
+        tried = await writer.write(letter.rendered(first, plan.values))
+        signed = _signed(tried, signer)
+        later = Built()
+        if isinstance(signed, compose.Letter):
+            later = await build_followups(writer, plan.chain, plan.values)
+    except usage.LlmCapExceededError as exc:  # отказ самому вызову: письмо возьмёт следующая сборка
+        report.stopped = str(exc)
+        logger.warning("продажи: сборка остановлена", extra={"reason": str(exc)})
+        return
+    finally:
+        report.tokens_spent += writer.spend.tokens
     report.notes.update([*tried.notes, *later.notes])
     why = (
         signed

@@ -255,13 +255,14 @@ async def read_scope(
         return known
     try:
         await usage.ensure_llm_within_cap(session, now=moment, own=usage_cap.sales_cap())
+        # Строгий потолок ядра отказывает и самому вызову (при резерве) — тем же исключением.
+        found, asked = await client.scope(segment)
     except usage.LlmCapExceededError as exc:
         logger.warning(
             "разбор описания не спрошен: потолок модели продаж", extra={"error": str(exc)}
         )
         tally.stopped = str(exc)
         return None
-    found, asked = await client.scope(segment)
     tally.paid(asked.tokens, asked.spent)
     if asked.no_credits:
         # Не «сбой разбора»: к сайтам проход не идёт — они ждут «Продолжить» после пополнения.

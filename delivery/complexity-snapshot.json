@@ -3697,7 +3697,7 @@
       "worst": "zones_of:49"
     },
     "backend/features/sales/queue.py": {
-      "lines": 493,
+      "lines": 499,
       "complexity": 7,
       "worst": "build:157"
     },
@@ -3817,9 +3817,9 @@
       "worst": "_verdict:214"
     },
     "backend/features/sales/segment_judging.py": {
-      "lines": 306,
+      "lines": 307,
       "complexity": 6,
-      "worst": "judge_run:276"
+      "worst": "judge_run:277"
     },
     "backend/features/sales/segment_keywords.py": {
       "lines": 172,
@@ -3937,9 +3937,9 @@
       "worst": "watch:99"
     },
     "backend/features/sales/segment_window.py": {
-      "lines": 498,
-      "complexity": 7,
-      "worst": "_land:452"
+      "lines": 500,
+      "complexity": 8,
+      "worst": "_land:450"
     },
     "backend/features/sales/sender.py": {
       "lines": 335,
