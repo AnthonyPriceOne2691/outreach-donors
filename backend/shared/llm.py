@@ -476,16 +476,16 @@ def probe_client() -> httpx.AsyncClient:
 
 
 async def unready(*models: str) -> str | None:
-    """Почему прогону, который позовёт эти модели, не начинать — словами (`words_of`); `None` —
-    каждая ответила проверке (`probe`) или моделей нет. Одна модель дважды не спрашивается.
-    Проверке нет места в потолке (`llm_spend.RefusedError`) — словами потолка: прогону тоже нет."""
+    """Почему прогону, который позовёт эти модели, не начинать — словами (`words_of`; нет места в
+    потолке — его словами); `None` — все ответили проверке (`probe`) или моделей нет. Модель — раз."""
     if not models:
         return None
     async with probe_client() as http:
         for model in dict.fromkeys(models):
             try:
                 refusal = await probe(http, api_key=llm_cfg.API_KEY, model=model)
-            except llm_spend.RefusedError as exc:
+            except llm_spend.RefusedError as exc:  # проверке нет места в потолке — прогону тоже
+                logger.warning("%s: %s", PROBE_TOPIC, exc, extra={"model": model})
                 return str(exc)
             if refusal is not None:
                 return words_of(refusal)
