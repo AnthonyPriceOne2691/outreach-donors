@@ -451,7 +451,12 @@ async def _chunk(
     catalogs = await catalog_donors(session, cohort_of(client.model))
     for at, (case_, view) in enumerate(zip(cases, seen, strict=True)):
         catalog = case_.donor_host in catalogs
-        judged = await judge_seen(session, case_, view, client=client, catalog_donor=catalog)
+        try:
+            judged = await judge_seen(session, case_, view, client=client, catalog_donor=catalog)
+        except LlmCapExceededError as exc:  # строгий потолок в самом вызове — как ранняя проверка
+            logger.warning("судья рекламодателей: потолок в вызове — проход встаёт: %s", exc)
+            report.stopped, report.left = str(exc), report.left + len(cases) - at
+            return
         await _spend(session)
         if again is not None:
             judged = await again.settle(session, case_, view, judged, report.second, catalog)

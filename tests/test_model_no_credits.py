@@ -39,6 +39,7 @@ from backend.shared.llm import (
     unready,
     words_of,
 )
+from tests.conftest import HoldBook
 from tests.test_agent_writer import _request
 from tests.test_letter_rewrite_client import ABOUT, _letter
 
@@ -436,6 +437,18 @@ async def test_a_request_the_model_did_not_accept_still_closes_the_start(
 
     assert said is not None
     assert said.startswith("модель не ответила (HTTP 400: Unsupported parameter: 'max_tokens'")
+
+
+async def test_no_room_in_the_cap_for_the_probe_is_named_in_its_words(
+    monkeypatch: pytest.MonkeyPatch, model_holds: HoldBook
+) -> None:
+    """Строгий потолок (30.11.2026): проверке нет места — вызова нет, и смета говорит словами
+    потолка, а не падает: прогону места нет тоже."""
+    provider = answering(monkeypatch, lambda: httpx.Response(200, json={"choices": []}))
+    model_holds.refuse = "не хватает лимита раздела «Аутрич» на сегодня"
+
+    assert await unready(MODEL) == "не хватает лимита раздела «Аутрич» на сегодня"
+    assert provider.calls == 0
 
 
 @pytest.mark.parametrize("kind", list(REFUSALS))

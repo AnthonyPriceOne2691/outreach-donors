@@ -1782,7 +1782,7 @@
       "worst": "summary_of:109"
     },
     "backend/features/crawl/judge_pass.py": {
-      "lines": 486,
+      "lines": 491,
       "complexity": 12,
       "worst": "plan_pass:211"
     },
@@ -1802,8 +1802,8 @@
       "worst": "_media:189"
     },
     "backend/features/crawl/judge_second.py": {
-      "lines": 405,
-      "complexity": 7,
+      "lines": 410,
+      "complexity": 8,
       "worst": "settle:331"
     },
     "backend/features/crawl/judge_store.py": {
@@ -2032,8 +2032,8 @@
       "worst": "_door_in_url:107"
     },
     "backend/features/donors/backfill.py": {
-      "lines": 284,
-      "complexity": 14,
+      "lines": 286,
+      "complexity": 15,
       "worst": "backfill:205"
     },
     "backend/features/donors/browse.py": {
@@ -2097,9 +2097,9 @@
       "worst": "normalize_host:60"
     },
     "backend/features/donors/judging.py": {
-      "lines": 493,
-      "complexity": 14,
-      "worst": "judge_candidates:431"
+      "lines": 497,
+      "complexity": 15,
+      "worst": "judge_candidates:434"
     },
     "backend/features/donors/manual_price.py": {
       "lines": 414,
@@ -3067,8 +3067,8 @@
       "worst": "_check_doors:45"
     },
     "backend/features/runs/judge_stage.py": {
-      "lines": 184,
-      "complexity": 9,
+      "lines": 186,
+      "complexity": 10,
       "worst": "judge_stage:84"
     },
     "backend/features/runs/lifecycle.py": {
