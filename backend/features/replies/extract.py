@@ -72,6 +72,8 @@ from backend.shared.llm import (
 logger = logging.getLogger(__name__)
 
 TOPIC = "разбор ответа"
+#: Операция расхода вызова (разбор ответа в цену, `replies/pipeline`): ей пишется резерв до вызова (`llm.post_chat`).
+OPERATION = "reply_parse"
 
 #: Потолок вывода. Форма короткая, размышлять тут не о чем.
 TOKENS_REASONING = 1200
@@ -440,7 +442,9 @@ class ExtractClient(ModelClient):
             return Extracted(notes=("маскирование не сработало",))
 
         payload = build_payload(self._model, text=hidden, subject=subject, attached=hidden_files)
-        body = await post_chat(self._http, api_key=self._api_key, payload=payload, topic=TOPIC)
+        body = await post_chat(
+            self._http, api_key=self._api_key, payload=payload, topic=TOPIC, operation=OPERATION
+        )
         if isinstance(body, Refusal):
             # Мягкая деградация верна — диалог уходит в ручную очередь, —
             # но нота обязана назвать причину: «ключ протух» и «в письме

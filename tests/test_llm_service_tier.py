@@ -36,7 +36,9 @@ async def _posted(payload: dict[str, Any]) -> dict[str, Any]:
         )
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as http:
-        await llm.post_chat(http, api_key=KEY, payload=payload, topic="тест тарифа")
+        await llm.post_chat(
+            http, api_key=KEY, payload=payload, topic="тест тарифа", operation="site_judge"
+        )
     assert len(seen) == 1
     return seen[0]
 

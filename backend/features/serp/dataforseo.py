@@ -55,7 +55,7 @@ from backend.features.serp.dataforseo_answers import (
 )
 from backend.features.serp.modes import SerpMode, mode_of
 from backend.features.serp.protocol import SerpAnswer, SerpPages, SerpWatch, distinct_keywords
-from backend.shared.net.retry import RateLimiter, reason_of, unsent, with_retries
+from backend.shared.net.retry import PAID, READ, RateLimiter, reason_of, unsent, with_retries
 
 #: Что адаптер отдаёт наружу. `SerpError` живёт в разборе ответов
 #: (`dataforseo_answers.py`), но его ловят по имени адаптера — список держит
@@ -454,12 +454,16 @@ class DataForSeoProvider:
         # До них один таймаут посреди прогона оставлял ключи без выдачи
         # молча: провайдер отложенный, и «не дождались» здесь обычное
         # дело, а не поломка.
+        # Постановка задачи (POST) платная: после возможной доставки (обрыв, таймаут, 5xx шлюза)
+        # не повторяется, иначе встанет и оплатится дважды (слово владельца 30.11.2026, `net.retry`).
+        # Чтение результата и остатка (GET) ничего не стоит — повтор на любой временный сбой.
         try:
             response = await with_retries(
                 lambda: self._http.request(method, path, **kwargs),
                 attempts=ATTEMPTS,
                 topic="выдача",
                 limiter=self._limiter,
+                **(READ if method == "GET" else PAID),
             )
         except httpx.HTTPError as exc:
             # Несобранный запрос — постоянный отказ и без цепочки: в тексте
@@ -470,8 +474,8 @@ class DataForSeoProvider:
             raise error from None if unsent(exc) else exc
 
         if response.status_code >= 400:
-            # 5xx, 429 и 408 сюда доходят, уже исчерпав повторы запроса, —
-            # это временно; прочие 4xx (ключ, права, деньги на счёте, неверный
+            # 429 и 503 сюда доходят, уже исчерпав повторы, а 5xx постановки — сразу, без
+            # повтора; всё это временно. Прочие 4xx (ключ, права, деньги на счёте, неверный
             # запрос) повтором не лечатся.
             raise SerpError(
                 f"Провайдер выдачи ответил {response.status_code}: {response.text[:200]}",

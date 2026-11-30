@@ -52,6 +52,8 @@ from backend.shared.llm import (
 logger = logging.getLogger(__name__)
 
 TOPIC = "судья рекламодателей"
+#: Операция расхода вызова (судья рекламодателей, `crawl/judge_pass.JUDGE_OPERATION`): ей пишется резерв до вызова (`llm.post_chat`).
+OPERATION = "advertiser_judge"
 #: Версия подсказки. Меняется при КАЖДОЙ правке файлов подсказки: факты помнят её, и точность против
 #: человека считается по когорте; отпечаток файлов (`prompt_print`) держит тест — правка файла без
 #: смены версии краснит его.
@@ -287,7 +289,9 @@ class JudgeClient(ModelClient):
         payload = build_payload(
             self._model, user=user, system=system, effort=self._effort, room=self._room
         )
-        body = await post_chat(self._http, api_key=self._key(), payload=payload, topic=TOPIC)
+        body = await post_chat(
+            self._http, api_key=self._key(), payload=payload, topic=TOPIC, operation=OPERATION
+        )
         if isinstance(body, Refusal):
             logger.warning("%s: %s", TOPIC, body, extra={"host": host})
             if out_of_room(body):

@@ -402,6 +402,60 @@ class TestWhichRefusalIsRetried:
         assert caught.value.permanent
 
 
+class TestAPaidPostIsNotRepeated:
+    """Постановка задачи платная при постановке: после возможной доставки — обрыва, таймаута
+    чтения, 5xx шлюза — не повторяется, иначе задача встанет и оплатится дважды (слово владельца
+    30.11.2026). Чтение готового результата (GET) ничего не стоит и повторяется."""
+
+    @pytest.mark.parametrize(
+        "trouble",
+        [httpx.ReadTimeout("молчит"), httpx.RemoteProtocolError("оборвалось"), 500, 502, 504],
+        ids=str,
+    )
+    async def test_after_possible_delivery(self, trouble: Exception | int) -> None:
+        posts: list[str] = []
+
+        def answer(request: httpx.Request) -> httpx.Response:
+            posts.append(request.method)
+            if isinstance(trouble, Exception):
+                raise trouble
+            return httpx.Response(trouble, text="шлюз")
+
+        with pytest.raises(SerpError) as caught:
+            await _provider(answer).search(["к"], "us")
+
+        assert posts == ["POST"]
+        assert not caught.value.permanent
+
+    @pytest.mark.parametrize("code", [429, 503])
+    async def test_rate_and_overload_are_repeated(self, code: int) -> None:
+        posts: list[str] = []
+
+        def answer(request: httpx.Request) -> httpx.Response:
+            posts.append(request.method)
+            return httpx.Response(code, text="позже")
+
+        with pytest.raises(SerpError):
+            await _provider(answer).search(["к"], "us")
+
+        assert posts == ["POST"] * 3
+
+    async def test_reading_a_result_is_repeated_after_a_drop(self) -> None:
+        site = Provider(results={"к": [_organic(1, "https://a.com/")]})
+        dropped: list[str] = []
+
+        def answer(request: httpx.Request) -> httpx.Response:
+            if request.method == "GET" and not dropped:
+                dropped.append(request.url.path)
+                raise httpx.ReadTimeout("молчит")
+            return site(request)
+
+        out = await _provider(answer).search(["к"], "us")
+
+        assert [r.url for r in out["к"]] == ["https://a.com/"]
+        assert len(dropped) == 1
+
+
 class Live:
     """Синхронный путь провайдера: одна задача на запрос, ответ в том же запросе."""
 

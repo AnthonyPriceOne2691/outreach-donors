@@ -42,6 +42,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import httpx
+
 from backend.config import outreach as outreach_cfg
 from backend.features.letters import masking
 from backend.features.letters.compose import Rendered
@@ -66,6 +68,9 @@ NO_KEY = "ключ модели не задан — письма уходят ш
 
 #: Тема для логов.
 TOPIC = "письма"
+#: Операция расхода писем доноров и рекламодателей (`letters/form_letter.OPERATION`): ей пишется
+#: резерв до вызова (`llm.post_chat`); у очереди продаж — своя (`RewriteClient.operation`).
+OPERATION = "letter_rewrite"
 
 #: Запас токенов на зону. Рассуждающая модель тратит их и на размышление.
 TOKENS_PER_ZONE_REASONING = 400
@@ -266,7 +271,22 @@ def _plain(name: str, text: str, template: Mapping[str, str] | None) -> str:
 
 
 class RewriteClient(ModelClient):
-    """Клиент уникализации. Считает токены — это и есть расход на письмо."""
+    """Клиент уникализации. Считает токены — это и есть расход на письмо.
+
+    `operation` — операция расхода вызова (`core/usage`): ей пишется резерв до вызова
+    (`llm.post_chat`). Письма доноров и рекламодателей — `OPERATION`; очередь продаж называет
+    свою, и резерв уходит в лимит её части."""
+
+    def __init__(
+        self,
+        client: httpx.AsyncClient | None = None,
+        *,
+        model: str | None = None,
+        api_key: str | None = None,
+        operation: str = OPERATION,
+    ) -> None:
+        super().__init__(client, model=model, api_key=api_key)
+        self.operation = operation
 
     async def rewrite(
         self, rendered: Rendered, about: Personalization, *, hint: str | None = None
@@ -290,6 +310,7 @@ class RewriteClient(ModelClient):
                 self._model, zones=masked, about=about, change=change_share(rendered), hint=hint
             ),
             topic=TOPIC,
+            operation=self.operation,
         )
         if isinstance(body, Refusal):
             # Причина называется в ноте, а не только в логе: ноту видит

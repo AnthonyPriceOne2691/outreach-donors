@@ -66,7 +66,9 @@ def moment(monkeypatch: pytest.MonkeyPatch) -> list[float]:
 async def _call(reply: Callable[[], Reply], *, key: str = KEY, model: str = MODEL) -> Any:
     """Один вызов модели через общий `post_chat` — с подставным провайдером."""
     async with httpx.AsyncClient(transport=httpx.MockTransport(Provider(reply))) as http:
-        return await post_chat(http, api_key=key, payload={"model": model}, topic="тест")
+        return await post_chat(
+            http, api_key=key, payload={"model": model}, topic="тест", operation="site_judge"
+        )
 
 
 async def _refusals(moment: list[float], *, at: list[float], model: str = "gpt-5") -> None:
