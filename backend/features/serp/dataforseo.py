@@ -46,16 +46,19 @@ from backend.features.serp.dataforseo_answers import (
     TASK_OK,
     SerpError,
     Ticker,
+    checked,
+    estimate_lost,
     live_items,
     log_task,
     organic_results,
     report_refused,
     sort_posted,
     task_items,
+    unreached,
 )
-from backend.features.serp.modes import SerpMode, mode_of
+from backend.features.serp.modes import SerpMode, mode_of, serp_cost_usd
 from backend.features.serp.protocol import SerpAnswer, SerpPages, SerpWatch, distinct_keywords
-from backend.shared.net.retry import PAID, READ, RateLimiter, reason_of, unsent, with_retries
+from backend.shared.net.retry import PAID, READ, RateLimiter, unsent, with_retries
 
 #: Что адаптер отдаёт наружу. `SerpError` живёт в разборе ответов
 #: (`dataforseo_answers.py`), но его ловят по имени адаптера — список держит
@@ -104,6 +107,9 @@ PRIORITY_HIGH = 2
 
 #: Больше задач за один запрос провайдер не принимает.
 MAX_TASKS_PER_POST = 100
+
+#: Операция расхода выдачи по умолчанию — доноров; продажи называют свою (`build_provider`).
+OPERATION = "serp_search"
 
 #: С чего считается `start` в `search_param` — с нуля, как у самого Google: страница 2 —
 #: `start=10`, страница 3 — `start=20`, страницы 4–5 — `start=30` с глубиной 20. Живая сверка
@@ -179,8 +185,11 @@ class DataForSeoProvider:
         login: str | None = None,
         password: str | None = None,
         mode: SerpMode | None = None,
+        operation: str = OPERATION,
     ) -> None:
         self.mode = mode if mode is not None else mode_of(None)
+        #: Операция расхода — ею пишется оценка потерянной постановки (`_lost`).
+        self.operation = operation
         self._sandbox = cfg.SANDBOX if sandbox is None else sandbox
         self._base = SANDBOX_URL if self._sandbox else PROD_URL
         auth = _basic_auth(login or cfg.LOGIN, password or cfg.PASSWORD)
@@ -271,7 +280,11 @@ class DataForSeoProvider:
             return known, {}
 
         payload = [self._payload(keyword, country, pages) for keyword in fresh]
-        body = await self._call("POST", POST_PATH, json=payload)
+        try:
+            body = await self._call("POST", POST_PATH, json=payload)
+        except SerpError as error:
+            await self._lost(error, len(fresh), pages, ticker.watch)
+            raise
         self.spent += float(body.get("cost") or 0)
 
         created, refused, costs = sort_posted(body.get("tasks") or [])
@@ -319,6 +332,7 @@ class DataForSeoProvider:
                     items, crawled = live_items(body, keyword)
                 except SerpError as error:
                     out.pop(keyword, None)
+                    await self._lost(error, 1, pages, ticker.watch)
                     if error.permanent:
                         stop.append(error)
                     # Предупреждение, а не ошибка: отказ насовсем поднимается дальше
@@ -453,46 +467,27 @@ class DataForSeoProvider:
             raise SerpError("В ответе о счёте нет остатка — формат провайдера поменялся")
         return float(money["balance"])
 
+    async def _lost(self, error: SerpError, keys: int, pages: SerpPages, watch: SerpWatch) -> None:
+        """Постановка без ответа (`error.lost`) — оценкой по цене сметы (`estimate_lost`)."""
+        if error.lost and not self._sandbox:
+            usd = serp_cost_usd(keys, pages.last - pages.first + 1, self.mode)
+            await estimate_lost(watch, operation=self.operation, usd=usd)
+
     async def _call(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
         # Повторы и ограничитель — общие (`net.retry`). Постановка (POST) платная: после возможной
-        # доставки (обрыв, таймаут, 5xx шлюза) не повторяется, иначе оплатится дважды (слово владельца
-        # 30.11.2026); чтение результата и остатка (GET) бесплатно — повтор на любой временный сбой.
+        # доставки (обрыв, таймаут, 5xx шлюза) не повторяется, иначе оплатится дважды, и помечается
+        # `lost` — её оценит `_lost` (слово владельца 30.11.2026); чтение (GET) бесплатно.
+        paid = method != "GET"
         try:
             response = await with_retries(
                 lambda: self._http.request(method, path, **kwargs),
                 attempts=ATTEMPTS,
                 topic="выдача",
                 limiter=self._limiter,
-                **(READ if method == "GET" else PAID),
+                **(PAID if paid else READ),
             )
         except httpx.HTTPError as exc:
-            # Несобранный запрос — постоянный отказ и без цепочки: в тексте
-            # исключения заголовок Basic, а это логин и пароль в base64.
-            error = SerpError(
-                f"Провайдер выдачи недоступен: {reason_of(exc)}", permanent=unsent(exc)
-            )
-            raise error from None if unsent(exc) else exc
-
-        if response.status_code >= 400:
-            # 429 и 503 сюда доходят, уже исчерпав повторы, а 5xx постановки — сразу, без
-            # повтора; всё это временно. Прочие 4xx (ключ, права, деньги на счёте, неверный
-            # запрос) повтором не лечатся.
-            raise SerpError(
-                f"Провайдер выдачи ответил {response.status_code}: {response.text[:200]}",
-                permanent=response.status_code < 500 and response.status_code not in (408, 429),
-            )
-
-        try:
-            body = response.json()
-        except ValueError as exc:
-            raise SerpError(
-                f"Ответ провайдера не разобран как JSON: {response.text[:200]!r}"
-            ) from exc
-
-        if not isinstance(body, dict):
-            raise SerpError(f"Ждали объект, пришло {type(body).__name__}")
-        if body.get("status_code") not in (TASK_OK, None):
-            raise SerpError(
-                f"Провайдер отказал: {body.get('status_code')} {body.get('status_message')}"
-            )
-        return body
+            # Несобранный запрос — без цепочки: в тексте исключения заголовок Basic,
+            # а это логин и пароль в base64.
+            raise unreached(exc, paid=paid) from None if unsent(exc) else exc
+        return checked(response, paid=paid)

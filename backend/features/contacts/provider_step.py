@@ -31,6 +31,7 @@ from backend.features.contacts.provider import (
     ProviderBlockedError,
     ProviderDomainRefusedError,
     ProviderError,
+    ProviderLostError,
     ProviderQuotaError,
     ProviderRateLimitError,
 )
@@ -171,6 +172,11 @@ class ProviderStep:
             logger.warning("контакты: платный сервис ограничил частоту на %s — %s", host, exc)
             return ContactStatus.RATE_LIMITED
         except ProviderError as exc:
-            self._refused(str(exc))
+            if isinstance(exc, ProviderLostError):
+                # Не отказ: запрос мог быть оплачен, и в счёте прохода он оплаченный (вошёл без
+                # отказа), а в расходе — оценкой (`search._record_paid`).
+                self._counters.provider_lost += 1
+            else:
+                self._refused(str(exc))
             logger.exception("контакты: платный сервис не ответил по %s — %s", host, exc)
             return ContactStatus.ERROR

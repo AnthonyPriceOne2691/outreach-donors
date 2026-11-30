@@ -20,6 +20,7 @@ from backend.features.contacts.preference import DEAD
 from backend.features.contacts.provider import (
     ProviderDomainRefusedError,
     ProviderError,
+    ProviderLostError,
     ProviderQuotaError,
 )
 from backend.features.contacts.verifier import StillCheckingError, Verdict
@@ -325,6 +326,26 @@ class TestCheckDidNotHappen:
         assert report.address_check == {"не проверено": 1, "существует": 1}
         assert (await _address(session, "a@a.example.test")).verification_status is None
         assert await _spent(session) == [("contacts_verify", 1, Stage.DONORS)], "отказ не стоит"
+
+    async def test_a_lost_verdict_is_spent_as_an_estimate(self, session: AsyncSession) -> None:
+        """Ответ потерян после возможной доставки (30.11.2026): письма нет, как при отказе, а
+        проверку могли списать — единица строкой оценкой, и месячный потолок её видит."""
+        await make_donor(session, "a.example.test", email="a@a.example.test", dr=70)
+        await make_donor(session, "b.example.test", email="b@b.example.test", dr=60)
+        lost = ProviderLostError("ответ провайдера не пришёл, запрос мог дойти: молчит")
+
+        await _build(session, FakeVerifier({"a@a.example.test": lost}))
+
+        assert await _letters_to(session) == ["b@b.example.test"]
+        rows = await session.execute(
+            select(UsageRecordModel.units, UsageRecordModel.state, UsageRecordModel.stage).where(
+                UsageRecordModel.operation == "contacts_verify"
+            )
+        )
+        assert sorted(rows.all()) == [
+            (1, "estimated", Stage.DONORS),
+            (1, "fact", Stage.DONORS),
+        ]
 
     async def test_still_checking_waits_for_the_next_build(self, session: AsyncSession) -> None:
         await make_donor(session, SITE, email=f"slow@{SITE}")

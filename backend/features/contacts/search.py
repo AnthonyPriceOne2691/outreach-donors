@@ -67,6 +67,7 @@ from backend.features.contacts.step_counters import StepCounters
 from backend.features.contacts.sweep_trace import TracedRenderer, current_silence, traced, watch
 from backend.features.core import usage
 from backend.features.core.domain import ContactStatus, Stage
+from backend.features.core.models.ops import USAGE_ESTIMATED
 from backend.shared.net.url_guard import guarded_client
 from backend.shared.numbers import spaced
 from backend.shared.queue import contacts_job_timeout
@@ -257,14 +258,18 @@ class _Keeper:
     stage: Stage | None
     report: SearchReport
     recorded: int = 0
+    lost: int = 0
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     async def __call__(self, result: LadderResult) -> None:
         async with self.lock:
             self.report.saved += await self.repository.save([result])
-            paid = _paid_calls(self.ladder.counters)
-            _record_paid(self.session, paid - self.recorded, self.stage)
-            self.recorded = paid
+            counters = self.ladder.counters
+            fresh = counters.paid - self.recorded
+            # Потерянный ответ соседа, уже записанный «в пути» счётом, второй раз не пишется.
+            lost = min(fresh, counters.provider_lost - self.lost)
+            _record_paid(self.session, fresh - lost, lost, self.stage)
+            self.recorded, self.lost = counters.paid, counters.provider_lost
             await self.session.commit()
 
 
@@ -329,22 +334,19 @@ def _note_provider_refusal(report: SearchReport, counters: StepCounters) -> None
     )
 
 
-def _paid_calls(counters: StepCounters) -> int:
-    """Запросов к платному провайдеру, которые он принял: отказ (квота,
-    закрытая учётка) запросом не считается — провайдер его не засчитывает."""
-    return counters.provider_entered - counters.provider_refused
-
-
-def _record_paid(session: AsyncSession, calls: int, stage: Stage | None) -> None:
+def _record_paid(session: AsyncSession, calls: int, lost: int, stage: Stage | None) -> None:
     """Запросы к провайдеру — в журнал расхода, в одной записи с найденным.
 
     До 04.10.2026 поиск адресов платил Hunter, а журнал этого не видел:
     на вопрос «сколько запросов ушло на поиск» отвечала только квота в
     кабинете провайдера — без разбивки по проходам. Этап — чья очередь:
-    поиск адресов рекламодателей — расход Этапа 2.
+    поиск адресов рекламодателей — расход Этапа 2. Потерянный ответ (`lost`) — оценкой.
     """
     if calls > 0:
         usage.record(session, operation=CONTACTS_OPERATION, units=calls, stage=stage)
+    if lost > 0:
+        entry = usage.record(session, operation=CONTACTS_OPERATION, units=lost, stage=stage)
+        entry.state = USAGE_ESTIMATED
 
 
 async def search_contacts(

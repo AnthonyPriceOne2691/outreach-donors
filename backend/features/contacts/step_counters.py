@@ -51,6 +51,9 @@ class StepCounters:
     #: неотличимо от «провайдер этих доменов не знает».
     provider_refused: int = 0
     provider_refusal: str = ""  # чем именно отказала, дословно
+    #: Ответ потерян после возможной доставки (`ProviderLostError`): не отказ — запрос среди
+    #: оплаченных (вошло минус отказы), в расходе — оценкой (`search._record_paid`).
+    provider_lost: int = 0
     form_only: int = 0
     manual_queued: int = 0
     not_found: int = 0
@@ -61,6 +64,12 @@ class StepCounters:
     #: спросили. Отдельно от «не нашли»: спроси его — адрес мог бы и найтись.
     paid_off: int = 0
     rejected_emails: int = 0  # адреса, отсеянные фильтром качества
+
+    @property
+    def paid(self) -> int:
+        """Запросов к платному провайдеру, которые он принял: отказ (квота, закрытая учётка)
+        запросом не считается — провайдер его не засчитывает; потерянный ответ — считается."""
+        return self.provider_entered - self.provider_refused
 
     def mark_found(self, step: str) -> None:
         """Записать, что адрес дала именно эта ступень."""
@@ -92,6 +101,7 @@ class StepCounters:
             "provider_entered": self.provider_entered,
             "provider_found": self.provider_found,
             "provider_refused": self.provider_refused,
+            "provider_lost": self.provider_lost,
             "form_only": self.form_only,
             "manual_queued": self.manual_queued,
             "not_found": self.not_found,

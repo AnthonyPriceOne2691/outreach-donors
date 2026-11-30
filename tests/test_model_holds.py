@@ -8,12 +8,13 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 import httpx
 import pytest
 from backend.features.core import llm_caps, usage, usage_holds
-from backend.features.core.domain import UsageProvider
+from backend.features.core.domain import Stage, UsageProvider
 from backend.features.core.models.ops import (
     USAGE_ESTIMATED,
     USAGE_FACT,
@@ -28,6 +29,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from tests.migration_helpers import columns_down_and_up
 
 REVISION = "2e2c304e1a1c_usage_holds.py"
+
+#: Сама запись оценки: автофикстура `lost_estimates` подменяет её в каждом тесте памятью.
+REAL_ESTIMATE = usage_holds.estimate
 
 
 def _hold(
@@ -200,6 +204,41 @@ class TestEndToEnd:
         assert rows[0].call_id is not None
         assert rows[0].call_id.startswith("od-")
         assert getattr(answer, "lost", False)
+
+
+class TestALostDataCall:
+    """Платный вызов данных без ответа (выдача, Hunter; 30.11.2026) — строка оценкой своей фиксацией."""
+
+    async def test_is_an_estimate_row_of_its_own(self, session: AsyncSession, factory: Any) -> None:
+        await REAL_ESTIMATE(operation="serp_search", topic="выдача", amount_usd=0.012)
+        await REAL_ESTIMATE(
+            operation="contacts_search", topic="адреса", units=1, stage=Stage.ADVERTISERS
+        )
+
+        session.expire_all()
+        rows = (
+            await session.scalars(
+                select(UsageRecordModel)
+                .where(UsageRecordModel.state == USAGE_ESTIMATED)
+                .order_by(UsageRecordModel.id)
+            )
+        ).all()
+        assert [(r.operation, r.units, r.amount_usd, r.stage) for r in rows] == [
+            ("serp_search", None, Decimal("0.012"), Stage.DONORS),  # этап — по операции
+            ("contacts_search", 1, None, Stage.ADVERTISERS),
+        ]
+
+    async def test_a_failed_write_is_only_logged(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        def down() -> Any:
+            raise ConnectionRefusedError("база учёта не отвечает")
+
+        monkeypatch.setattr(usage_holds, "SessionFactory", down)
+
+        await REAL_ESTIMATE(operation="serp_search", topic="выдача", amount_usd=0.012)
+
+        assert "оценка потерянного платного вызова не записана" in caplog.text
 
 
 async def test_the_revision_goes_down_and_up(session: AsyncSession) -> None:

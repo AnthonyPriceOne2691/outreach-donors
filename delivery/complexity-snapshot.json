@@ -1202,9 +1202,9 @@
       "worst": "—"
     },
     "backend/features/ahrefs/client.py": {
-      "lines": 469,
+      "lines": 498,
       "complexity": 12,
-      "worst": "_rows:433"
+      "worst": "_rows:462"
     },
     "backend/features/ahrefs/refdomains.py": {
       "lines": 135,
@@ -1212,9 +1212,9 @@
       "worst": "nodes:101"
     },
     "backend/features/ahrefs/units.py": {
-      "lines": 310,
+      "lines": 339,
       "complexity": 5,
-      "worst": "_reset_moment:197"
+      "worst": "_reset_moment:226"
     },
     "backend/features/contacts/__init__.py": {
       "lines": 2,
@@ -1222,9 +1222,9 @@
       "worst": "—"
     },
     "backend/features/contacts/address_check.py": {
-      "lines": 330,
-      "complexity": 16,
-      "worst": "check:244"
+      "lines": 338,
+      "complexity": 17,
+      "worst": "check:246"
     },
     "backend/features/contacts/attempts.py": {
       "lines": 260,
@@ -1322,14 +1322,14 @@
       "worst": "preferred_first:47"
     },
     "backend/features/contacts/provider.py": {
-      "lines": 443,
-      "complexity": 9,
-      "worst": "_call:340"
+      "lines": 460,
+      "complexity": 11,
+      "worst": "_call:353"
     },
     "backend/features/contacts/provider_step.py": {
-      "lines": 177,
+      "lines": 183,
       "complexity": 11,
-      "worst": "run:87"
+      "worst": "run:88"
     },
     "backend/features/contacts/quality.py": {
       "lines": 448,
@@ -1352,9 +1352,9 @@
       "worst": "refusal_of:135"
     },
     "backend/features/contacts/search.py": {
-      "lines": 498,
+      "lines": 500,
       "complexity": 16,
-      "worst": "search_contacts:350"
+      "worst": "search_contacts:352"
     },
     "backend/features/contacts/section_map.py": {
       "lines": 109,
@@ -1372,9 +1372,9 @@
       "worst": "_markers_by_length:248"
     },
     "backend/features/contacts/step_counters.py": {
-      "lines": 102,
+      "lines": 112,
       "complexity": 5,
-      "worst": "mark_found:65"
+      "worst": "mark_found:74"
     },
     "backend/features/contacts/sweep_checkpoint.py": {
       "lines": 205,
@@ -1392,9 +1392,9 @@
       "worst": "received:119"
     },
     "backend/features/contacts/verifier.py": {
-      "lines": 189,
+      "lines": 200,
       "complexity": 9,
-      "worst": "verify:107"
+      "worst": "verify:115"
     },
     "backend/features/core/__init__.py": {
       "lines": 1,
@@ -1527,9 +1527,9 @@
       "worst": "ensure_llm_within_cap:296"
     },
     "backend/features/core/usage_holds.py": {
-      "lines": 104,
+      "lines": 136,
       "complexity": 3,
-      "worst": "expire:75"
+      "worst": "expire:79"
     },
     "backend/features/core/window.py": {
       "lines": 201,
@@ -1652,9 +1652,9 @@
       "worst": "eta_sec:171"
     },
     "backend/features/crawl/big_sites.py": {
-      "lines": 261,
+      "lines": 266,
       "complexity": 7,
-      "worst": "apply_ratings:232"
+      "worst": "apply_ratings:237"
     },
     "backend/features/crawl/board.py": {
       "lines": 319,
@@ -3112,7 +3112,7 @@
       "worst": "run_stats:213"
     },
     "backend/features/runs/repository.py": {
-      "lines": 493,
+      "lines": 497,
       "complexity": 8,
       "worst": "unique_share_from:152"
     },
@@ -3807,9 +3807,9 @@
       "worst": "sites_per_result:39"
     },
     "backend/features/sales/segment_jobs.py": {
-      "lines": 421,
+      "lines": 423,
       "complexity": 7,
-      "worst": "put_due:352"
+      "worst": "put_due:354"
     },
     "backend/features/sales/segment_judge.py": {
       "lines": 321,
@@ -3897,7 +3897,7 @@
       "worst": "remembered:151"
     },
     "backend/features/sales/segment_serp.py": {
-      "lines": 429,
+      "lines": 458,
       "complexity": 12,
       "worst": "collect:257"
     },
@@ -4012,9 +4012,9 @@
       "worst": "after_spent:48"
     },
     "backend/features/sales/verifier.py": {
-      "lines": 407,
+      "lines": 424,
       "complexity": 8,
-      "worst": "verify:213"
+      "worst": "verify:223"
     },
     "backend/features/sales/verify_again.py": {
       "lines": 184,
@@ -4077,17 +4077,17 @@
       "worst": "_take_organic:87"
     },
     "backend/features/serp/dataforseo.py": {
-      "lines": 499,
-      "complexity": 9,
-      "worst": "_post:258"
+      "lines": 494,
+      "complexity": 10,
+      "worst": "_post:267"
     },
     "backend/features/serp/dataforseo_answers.py": {
-      "lines": 209,
+      "lines": 266,
       "complexity": 13,
-      "worst": "organic_results:55"
+      "worst": "organic_results:112"
     },
     "backend/features/serp/factory.py": {
-      "lines": 66,
+      "lines": 70,
       "complexity": 7,
       "worst": "build_provider:35"
     },
@@ -4112,9 +4112,9 @@
       "worst": "mode_of:46"
     },
     "backend/features/serp/protocol.py": {
-      "lines": 245,
+      "lines": 251,
       "complexity": 4,
-      "worst": "posted:187"
+      "worst": "posted:193"
     },
     "backend/features/topics/__init__.py": {
       "lines": 1,

@@ -213,7 +213,7 @@ class TestRetries:
         assert not is_permanent(caught.value)
         assert caught.value.status is None
         assert isinstance(caught.value.__cause__, lost)
-        assert "трата не учтена" in caplog.text
+        assert "в расход — оценка 50 юн." in caplog.text
 
     @pytest.mark.parametrize(
         "failed", [httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout]

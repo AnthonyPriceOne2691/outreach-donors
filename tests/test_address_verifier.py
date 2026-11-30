@@ -16,6 +16,7 @@ from backend.features.contacts.provider import (
     ProviderDomainRefusedError,
     ProviderError,
     ProviderKeyRefusedError,
+    ProviderLostError,
     ProviderQuotaError,
     ProviderRateLimitError,
 )
@@ -173,3 +174,25 @@ async def test_still_checking_after_the_asks_is_no_verdict() -> None:
 
     assert str(caught.value) == STILL_CHECKING
     assert len(seen) == 1 + STILL_CHECKING_ASKS
+
+
+@pytest.mark.parametrize(
+    "trouble", [httpx.ReadTimeout("молчит"), httpx.RemoteProtocolError("оборвалось")], ids=str
+)
+async def test_a_verdict_lost_after_delivery_is_its_own_kind(trouble: Exception) -> None:
+    """Проверку Hunter мог списать, а вердикта нет (30.11.2026): свой тип — сборка пишет оценку."""
+    handler, seen = _script(trouble)
+
+    with pytest.raises(ProviderLostError, match="запрос мог дойти"):
+        await _verify(handler)
+
+    assert len(seen) == 1, "после возможной доставки — без повтора"
+
+
+async def test_no_connection_is_a_plain_failure() -> None:
+    handler, _ = _script(httpx.ConnectError("нет связи"))
+
+    with pytest.raises(ProviderError) as caught:
+        await _verify(handler)
+
+    assert not isinstance(caught.value, ProviderLostError)

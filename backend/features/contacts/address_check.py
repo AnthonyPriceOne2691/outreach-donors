@@ -66,6 +66,7 @@ from backend.features.contacts.provider import (
     ProviderBlockedError,
     ProviderDomainRefusedError,
     ProviderError,
+    ProviderLostError,
     ProviderQuotaError,
     ProviderRateLimitError,
 )
@@ -90,6 +91,7 @@ from backend.features.core.hunter_cap import (
     verify_month_cap,
 )
 from backend.features.core.models.donor import ContactModel
+from backend.features.core.models.ops import USAGE_ESTIMATED
 from backend.features.runs.spending import units_this_month
 from backend.shared.numbers import spaced
 
@@ -274,6 +276,12 @@ class Checker:
                 # Не про ящик: сервис не работает с доменом — проверить нельзя, единицы нет.
                 done[contact.id] = await self._marked(contact, UNKNOWN, None, moment)
             elif isinstance(answer, ProviderError):
+                if isinstance(answer, ProviderLostError):
+                    # Вердикт потерян, а проверку могли списать: единица — оценкой, иначе
+                    # месячный потолок проверок её не увидит (30.11.2026).
+                    usage.record(
+                        self._session, operation=OPERATION, units=1, stage=self._stage
+                    ).state = USAGE_ESTIMATED
                 done[contact.id] = self._refused(contact, answer)
             else:
                 failure = failure or answer

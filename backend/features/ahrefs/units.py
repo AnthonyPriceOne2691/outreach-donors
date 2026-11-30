@@ -14,7 +14,8 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+import math
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -32,6 +33,13 @@ UNITS_FULL_METRICS = 28
 # metrics-by-country с limit=5. БЕЗ limit тот же запрос стоит 1650:
 # он возвращает все 150 стран, и платим за каждую.
 UNITS_BY_COUNTRY = 55
+# Строк в замере `UNITS_BY_COUNTRY` (limit=5): страна стоит 55 / 5 = 11 юнитов.
+BY_COUNTRY_ROWS = 5
+# serp-overview с select=position,url (`AhrefsClient.serp_overview`; с метриками домена — 481).
+# Запасной источник выдачи, в смете прогона его нет: цена нужна оценке потерянного ответа.
+UNITS_SERP_OVERVIEW = 74
+# Колонки просева: пачка только с ними стоит `UNITS_DR_SCREEN` на домен.
+SCREEN_COLUMNS = frozenset({"url", "domain_rating"})
 # Доля НОВЫХ доменов прогона, которым прогон купит запрос по странам, — когда
 # своей истории у страны ещё нет. С 16.10.2026 запрос идёт каждому, кто прошёл
 # пороги метрик (топ-5 стран — обязательное поле ТЗ), и доля — доля прошедших:
@@ -61,6 +69,16 @@ class UnitsCost:
     per_row: int | None
     """`x-api-units-cost-row` — цена одной строки; по ней видно,
     сработал ли минимум в 50 юнитов."""
+
+    lost: bool = False
+    """Ответ потерян после отправки (`lost_call`): цена — наша оценка по смете, а не
+    заголовок провайдера; строка журнала — оценкой (`estimated`), не фактом."""
+
+    @classmethod
+    def lost_call(cls, worst: int) -> UnitsCost:
+        """Запрос ушёл, ответа нет. Заголовков цены тоже нет, а Ahrefs списывает такой
+        запрос целиком (замер 30.10.2026) — в журнал идёт цена по смете (`worst`)."""
+        return cls(actual=None, estimated=worst, per_row=None, lost=True)
 
     @classmethod
     def from_headers(cls, headers: Mapping[str, str]) -> UnitsCost:
@@ -117,6 +135,17 @@ def batch_cost(targets: int, units_per_domain: int) -> int:
     if targets <= 0:
         return 0
     return max(MIN_REQUEST_UNITS, targets * units_per_domain)
+
+
+def batch_units(select: Collection[str]) -> int:
+    """Цена домена в пачке по смете: просев — `UNITS_DR_SCREEN`, любой другой набор колонок —
+    полные метрики со страной, самый дорогой из замеренных (верхняя граница)."""
+    return UNITS_DR_SCREEN if set(select) <= SCREEN_COLUMNS else UNITS_FULL_METRICS
+
+
+def by_country_cost(top_n: int) -> int:
+    """Цена запроса стран по смете: строки по цене строки замера, не меньше минимума на запрос."""
+    return max(MIN_REQUEST_UNITS, math.ceil(UNITS_BY_COUNTRY * top_n / BY_COUNTRY_ROWS))
 
 
 @dataclass(frozen=True, slots=True)

@@ -6,6 +6,10 @@
 строки — счёт, резервы и оценки — одной суммой; остаток полем по-прежнему не хранится.
 
 Подключается сам (`llm_spend.attach`), когда процесс импортирует расход (`usage.py`, в конце).
+
+Платный вызов данных без ответа (выдача, Hunter; 30.11.2026) резерва не держит — у него нет худшего
+случая до вызова, зато цена запроса известна по смете: после потери вызывающий пишет её строкой
+`estimated` той же своей фиксацией (`estimate`).
 """
 
 from __future__ import annotations
@@ -17,7 +21,7 @@ from sqlalchemy import delete, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.features.core import usage
-from backend.features.core.domain import UsageProvider
+from backend.features.core.domain import Stage, UsageProvider
 from backend.features.core.models.ops import USAGE_ESTIMATED, USAGE_RESERVED, UsageRecordModel
 from backend.shared import llm_spend
 from backend.shared.database.base import SessionFactory
@@ -98,6 +102,34 @@ async def expire(session: AsyncSession, *, now: datetime) -> int:
             extra={"call_id": call_id, "operation": operation, "tokens": units},
         )
     return len(rows)
+
+
+async def estimate(
+    *,
+    operation: str,
+    topic: str,
+    units: int | None = None,
+    amount_usd: float | None = None,
+    stage: Stage | None = None,
+) -> None:
+    """Платный вызов данных без ответа — строка оценкой (`estimated`) своей фиксацией.
+
+    Запрос мог дойти, и провайдер мог взять деньги, а счёта в ответе нет: цену называет
+    вызывающий по смете. Своя сессия — как у резерва модели: откат вызывающего строку не снимет,
+    и потолки её увидят. Не записалась — строка журнала, без исключения: вызов уже сделан,
+    а сбой учёта не должен отменять полученное."""
+    where = {"operation": operation, "units": units, "amount_usd": amount_usd}
+    try:
+        async with SessionFactory() as session:
+            entry = usage.record(
+                session, operation=operation, units=units, amount_usd=amount_usd, stage=stage
+            )
+            entry.state = USAGE_ESTIMATED
+            await session.commit()
+    except Exception:  # вызов уже сделан: о трате остаётся сказать журналу
+        logger.exception("%s: оценка потерянного платного вызова не записана", topic, extra=where)
+        return
+    logger.warning("%s: ответ потерян — в расход оценкой", topic, extra=where)
 
 
 llm_spend.attach(LEDGER)

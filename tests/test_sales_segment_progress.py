@@ -657,8 +657,8 @@ async def test_the_serp_mode_of_the_run_comes_from_its_estimate(
     factory = async_sessionmaker(bind=await session.connection(), expire_on_commit=False)
     built: list[object] = []
 
-    def build(_client: object, *, mode: SerpMode | None = None) -> Serp:
-        built.append(mode)
+    def build(_client: object, *, mode: SerpMode | None = None, **_: object) -> Serp:
+        built.append(mode)  # операцию проверяет `test_sales_lost_estimate`
         return Serp({})
 
     monkeypatch.setattr(segment_jobs, "build_provider", build)

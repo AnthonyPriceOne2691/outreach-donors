@@ -49,6 +49,7 @@ from backend.features.core import (
     llm_caps,
     models,  # noqa: F401  — регистрирует таблицы
     usage,
+    usage_holds,
 )
 from backend.features.core.domain import (
     ContactSource,
@@ -852,4 +853,36 @@ def model_holds(monkeypatch: pytest.MonkeyPatch) -> HoldBook:
     Тест самого учёта (`test_model_holds.py`) зовёт ядро напрямую."""
     book = HoldBook()
     monkeypatch.setattr(llm_spend, "_ledger", [book])
+    return book
+
+
+class LostBook:
+    """Оценки потерянных платных вызовов данных (`core/usage_holds.estimate`) в памяти теста.
+    Операция проверяется, как у ядра (`usage.record`): опечатка места вызова прошла бы тесты
+    и упала бы на проде."""
+
+    def __init__(self) -> None:
+        self.rows: list[dict[str, Any]] = []
+
+    async def __call__(
+        self,
+        *,
+        operation: str,
+        topic: str,
+        units: int | None = None,
+        amount_usd: float | None = None,
+        stage: Stage | None = None,
+    ) -> None:
+        assert operation in usage.OPERATION_PROVIDERS, operation
+        self.rows.append(
+            {"operation": operation, "units": units, "amount_usd": amount_usd, "stage": stage}
+        )
+
+
+@pytest.fixture(autouse=True)
+def lost_estimates(monkeypatch: pytest.MonkeyPatch) -> LostBook:
+    """Оценки потерянных платных вызовов — в памяти теста: ядро пишет их своей сессией из
+    настроек и своей фиксацией, мимо отката теста. Тест самого ядра зовёт его напрямую."""
+    book = LostBook()
+    monkeypatch.setattr(usage_holds, "estimate", book)
     return book

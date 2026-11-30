@@ -80,6 +80,7 @@ from backend.features.sales.segment_progress import pulse, without_again
 from backend.features.sales.segment_queue import Retry, SegmentContactQueue, least
 from backend.features.sales.segment_rejudge import rejudge_job_id
 from backend.features.sales.segment_run import Again, RunDeps, again, execute
+from backend.features.sales.segment_serp import SERP_OPERATION
 from backend.features.sales.segment_tier import JudgeTier, judge_http, tier_of
 from backend.features.sales.verifier import build_verifier
 from backend.features.serp.factory import AHREFS, UnknownProviderError, build_provider
@@ -212,11 +213,12 @@ def _serp(ahrefs: AhrefsClient, mode: SerpMode) -> SerpProvider:
     """Источник выдачи прогона в режиме из сметы. Не собирается по настройке, это Ahrefs или
     песочница (настройку сменили после сметы: юниты Ahrefs ушли бы мимо журнала,
     `SERP_AHREFS`; сайты песочницы выдуманы, а судья и адреса по ним — траты, `SANDBOX`) —
-    постоянный отказ словами."""
+    постоянный отказ словами. Постановку без ответа источник пишет оценкой на операцию
+    продаж (`SERP_OPERATION`), а не на выдачу доноров."""
     if serp_cfg.SANDBOX:
         raise SerpNotSetError(SANDBOX)
     try:
-        serp = build_provider(ahrefs, mode=mode)
+        serp = build_provider(ahrefs, mode=mode, operation=SERP_OPERATION)
     except UnknownProviderError as exc:
         # Имена настроек — администратору в журнал, на экран — слова сметы.
         logger.warning("сбор продаж: источник выдачи не собран", extra={"error": str(exc)})

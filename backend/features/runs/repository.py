@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.features.ahrefs.units import COUNTRY_CALL_SHARE, Quota, UnitsCost
 from backend.features.core import usage
 from backend.features.core.domain import DonorStatus, RunStatus, Stage, UsageProvider
-from backend.features.core.models.ops import UsageRecordModel
+from backend.features.core.models.ops import USAGE_ESTIMATED, UsageRecordModel
 from backend.features.core.models.run import RunModel, RunSettingsModel
 from backend.features.donors.collect import COUNTRIES_FAILED
 from backend.features.donors.geo import NO_COUNTRY_DATA, region_word
@@ -417,10 +417,14 @@ class RunRepository:
         сам факт запроса важнее его цены, а пропуск строки скрыл бы, что
         запрос вообще был. `stage` — этап прогона: метрики доменов делят этапы
         (`core/usage.OPERATION_STAGES`), и без него строка осталась бы без этапа.
+        Ответ потерян (`cost.lost`) — строка оценкой: цена по смете, а не счёт провайдера.
         """
-        return usage.record(
+        entry = usage.record(
             self._session, operation=operation, units=cost.billable, run_id=run_id, stage=stage
         )
+        if cost.lost:
+            entry.state = USAGE_ESTIMATED
+        return entry
 
     async def record_tokens(
         self, *, run_id: int | None, operation: str, tokens: int
