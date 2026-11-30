@@ -31,7 +31,6 @@ from backend.config import llm as llm_cfg
 from backend.features.agent import drafting, guarding
 from backend.features.agent.stages import SALES_STAGE, GuardInput, Verdict, VerdictKind
 from backend.features.agent.writer import Request
-from backend.features.core import usage
 from backend.features.core.domain import DraftStatus, Stage
 from backend.features.core.models.agent import AgentDraftModel
 from backend.features.core.models.outreach import ReplyModel
@@ -40,6 +39,7 @@ from backend.features.sales import usage_cap
 from backend.features.sales.agent import parts
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from tests.conftest import spent_row
 from tests.test_agent_drafting import FakeWriter, agent_on, reply
 from tests.test_replies_inbox import sent
 from tests.test_sales_agent_situation import SETTINGS, Plug, llm
@@ -94,7 +94,7 @@ async def test_spent_sales_cap_leaves_the_lead_without_a_draft_in_words(
     """Потолок продаж выбран — чьими бы вызовами продаж ни был: черновика нет, ни ситуацию, ни
     писателя не звали, отказ словами (задача черновика кладёт его в итог и журнал)."""
     reply_id = await lead_replied(session)
-    usage.record(session, operation=operation, units=SALES_CAP)
+    spent_row(session, operation=operation, units=SALES_CAP)
     model = llm(situation=[INFORM], judge=[ALLOW])
     writer = Writer(GOOD)
 
@@ -111,7 +111,7 @@ async def test_below_the_sales_cap_the_draft_is_written(session: AsyncSession, l
     """Граница правила: ниже потолка продаж — с запасом на ситуацию, писателя и судью —
     черновик пишется как всегда."""
     reply_id = await lead_replied(session)
-    usage.record(session, operation=parts.DRAFT_OPERATION, units=SALES_CAP // 2)
+    spent_row(session, operation=parts.DRAFT_OPERATION, units=SALES_CAP // 2)
     llm(situation=[INFORM], judge=[ALLOW])
 
     outcome = await drafting.draft_answer(session, Writer(GOOD), reply_id)
@@ -133,7 +133,7 @@ async def test_donor_drafts_do_not_feel_the_sales_cap(
 ) -> None:
     """Потолок продаж выбран — черновик донору пишется: доноров он не трогает."""
     await agent_on(session)
-    usage.record(session, operation=parts.DRAFT_OPERATION, units=SALES_CAP)
+    spent_row(session, operation=parts.DRAFT_OPERATION, units=SALES_CAP)
 
     outcome = await drafting.draft_answer(session, FakeWriter(), reply.id)
 
@@ -171,7 +171,7 @@ async def test_the_rewrite_loop_holds_the_sales_cap_before_every_writer_call(
     session: AsyncSession,
 ) -> None:
     """Потолок продаж выбран до петли — писатель не зовётся ни разу, отказ словами потолка."""
-    usage.record(session, operation=parts.DRAFT_OPERATION, units=SALES_CAP)
+    spent_row(session, operation=parts.DRAFT_OPERATION, units=SALES_CAP)
     writer = Writer(GOOD)
 
     with pytest.raises(LlmCapExceededError) as refused:
@@ -187,7 +187,7 @@ async def test_the_sales_cap_spent_by_the_first_draft_stops_the_rewrite(
 ) -> None:
     """Первый черновик добрал потолок продаж, судья вернул его на правку — второго вызова
     писателя нет: потолок проверяется перед каждым вызовом, а не раз на черновик."""
-    usage.record(session, operation=parts.DRAFT_OPERATION, units=SALES_CAP - 1)
+    spent_row(session, operation=parts.DRAFT_OPERATION, units=SALES_CAP - 1)
     writer = Writer(GOOD)
     judged = replace(SALES_STAGE, guard=_blocks)
 
@@ -207,7 +207,7 @@ async def test_no_sales_cap_set_and_no_general_cap_hold_the_loop_by_nothing_of_t
     monkeypatch.setattr(llm_cfg, "DAILY_TOKEN_CAP", 0)
     monkeypatch.setattr(llm_cfg, "SALES_DAILY_TOKEN_CAP", own)
     monkeypatch.setattr(llm_cfg, "AGENT_DAILY_TOKEN_CAP", DRAFTS_CAP)
-    usage.record(session, operation=parts.DRAFT_OPERATION, units=DRAFTS_CAP - 1)
+    spent_row(session, operation=parts.DRAFT_OPERATION, units=DRAFTS_CAP - 1)
     writer = Writer(GOOD)
 
     composed = await guarding.compose(
@@ -228,7 +228,7 @@ async def test_an_empty_sales_cap_is_its_share_of_the_general_cap_in_the_loop(
     monkeypatch.setattr(llm_cfg, "DAILY_TOKEN_CAP", general)
     monkeypatch.setattr(llm_cfg, "SALES_DAILY_TOKEN_CAP", None)
     monkeypatch.setattr(llm_cfg, "AGENT_DAILY_TOKEN_CAP", DRAFTS_CAP)
-    usage.record(session, operation=parts.DRAFT_OPERATION, units=share)
+    spent_row(session, operation=parts.DRAFT_OPERATION, units=share)
     writer = Writer(GOOD)
 
     with pytest.raises(LlmCapExceededError) as refused:

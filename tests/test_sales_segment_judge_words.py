@@ -42,7 +42,6 @@ import pytest
 from backend.config.judge import JudgeMode
 from backend.features.core.models.access import UserModel
 from backend.features.core.models.domain import DomainModel
-from backend.features.core.models.ops import UsageRecordModel
 from backend.features.sales import segment_judge as sj
 from backend.features.sales import segment_rejudge as sr
 from backend.features.sales import segment_report, segment_sites, segment_window
@@ -59,7 +58,7 @@ from backend.features.sales.segment_models import (
 from httpx import AsyncClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.conftest import bearer
+from tests.conftest import HoldBook, bearer
 from tests.segment_facts_fakes import facts
 from tests.test_sales_segment_rejudge import asked, deps, describe
 from tests.test_sales_segment_run import Model, hypothesis, make_run
@@ -286,6 +285,7 @@ async def test_a_verdict_without_its_quote_in_the_text_keeps_its_words_and_date_
     headers: dict[str, str],
     said: Said,
     accept: bool,
+    model_holds: HoldBook,
 ) -> None:
     """Находка теста продаж 22.10: «Судья: причина не сохранилась» у решения человека и «модель» без
     даты и слов после отмены — у сайта, чей вердикт («цитаты нет в тексте сайта») не ложится в кэш.
@@ -296,10 +296,7 @@ async def test_a_verdict_without_its_quote_in_the_text_keeps_its_words_and_date_
     words_of = made_up(said)
     assert (site.lane, site.reason, site.decided_by) == (Lane.REVIEW, words_of, Decider.MODEL)
     # Второй шанс цитате: цитата не нашлась и во втором ответе — вызовов модели два, оба в расходе.
-    spent = select(func.sum(UsageRecordModel.units)).where(
-        UsageRecordModel.operation == sj.OPERATION
-    )
-    assert await session.scalar(spent) == 2 * Model({}).tokens
+    assert model_holds.spent(sj.OPERATION) == 2 * Model({}).tokens
     cached = select(func.count()).select_from(Verdict).where(Verdict.domain_id == site.domain_id)
     assert await session.scalar(cached) == 0
     url = f"{CANDIDATES}/{site.id}/decision"

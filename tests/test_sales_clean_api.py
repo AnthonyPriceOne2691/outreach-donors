@@ -29,7 +29,6 @@ from backend.config import storage
 from backend.config.startup_checks import ConfigError
 from backend.features.access.permissions import no_right
 from backend.features.contacts.mx import MailRoute
-from backend.features.core import usage
 from backend.features.core.domain import AuditAction, Permission
 from backend.features.core.models.access import AuditLogModel, UserModel
 from backend.features.core.models.domain import DomainModel
@@ -52,7 +51,7 @@ from rq.job import JobStatus
 from rq.results import Result
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.conftest import TEST_DSN, bearer
+from tests.conftest import TEST_DSN, bearer, spent_row
 
 MakeUser = Callable[..., Awaitable[UserModel]]
 SignIn = Callable[..., Awaitable[str]]
@@ -281,7 +280,7 @@ async def test_screen_learns_how_many_wait_and_whether_the_check_is_paid(
     monkeypatch.setattr(contacts_cfg, "HUNTER_API_KEY", "k-test")
     other = await _hypothesis(session, "сайты DE")
     await _leads(session, other, "hans@delta.example.test")
-    usage.record(session, operation="sales_verify", units=7)
+    spent_row(session, operation="sales_verify", units=7)
     await session.commit()
 
     response = await client.get(f"{CLEAN}?hypothesis={waiting.id}", headers=headers)

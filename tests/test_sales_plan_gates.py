@@ -15,7 +15,6 @@ import pytest
 from backend.api.letters import once
 from backend.config import llm as llm_cfg
 from backend.config import sales as sales_cfg
-from backend.features.core import usage
 from backend.features.core.domain import Stage
 from backend.features.sales import autobuild, plan_gates, plan_runs
 from backend.features.sales.autobuild import Plan
@@ -30,6 +29,7 @@ from backend.shared.queue import SEND_QUEUE_JOB
 from redis.exceptions import ConnectionError as RedisConnectionError
 from rq.job import JobStatus
 from sqlalchemy.ext.asyncio import AsyncSession
+from tests.conftest import spent_row
 from tests.test_sales_clean_api import _Job, _Jobs
 from tests.test_sales_plan_tick import (
     LATER,
@@ -161,7 +161,7 @@ async def test_the_judge_and_the_run_above_the_share_wait_for_the_retry_pause(
     потратил 450 000, смета прогона — 117 000: остатка потолка хватает, но вместе больше доли —
     прогон не ставится, гипотеза ждёт паузы повтора с проблемой словами доли."""
     monkeypatch.setattr(llm_cfg, "SALES_DAILY_TOKEN_CAP", 1_000_000)
-    usage.record(session, operation=JUDGE, units=450_000)
+    spent_row(session, operation=JUDGE, units=450_000)
     row = await collecting(session)
     now = datetime.now(UTC)
 
@@ -188,7 +188,7 @@ async def test_a_spent_share_holds_without_an_estimate(
 
     monkeypatch.setattr(llm_cfg, "SALES_DAILY_TOKEN_CAP", 1_000_000)
     monkeypatch.setattr(plan_runs, "estimate", forbidden)
-    usage.record(session, operation=JUDGE, units=500_000)
+    spent_row(session, operation=JUDGE, units=500_000)
     row = await collecting(session)
 
     turn = await step(session, jobs, datetime.now(UTC))
@@ -204,7 +204,7 @@ async def test_the_share_counts_the_judge_and_not_the_letters(
     """Письма продаж сегодня потратили 600 000 из потолка продаж в 1 000 000: остатка прогону
     хватает, а доля конвейера — про судью, и судья сегодня не тратил."""
     monkeypatch.setattr(llm_cfg, "SALES_DAILY_TOKEN_CAP", 1_000_000)
-    usage.record(session, operation="sales_letter_rewrite", units=600_000)
+    spent_row(session, operation="sales_letter_rewrite", units=600_000)
     await collecting(session)
 
     assert (await step(session, jobs, datetime.now(UTC))).did is Did.LAUNCHED

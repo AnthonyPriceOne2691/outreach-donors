@@ -19,7 +19,6 @@ from backend.config import llm as llm_cfg
 from backend.features.agent.settings import AgentSettings
 from backend.features.agent.stages import Conversation
 from backend.features.agent.writer import DraftUnavailableError, Turn, load_prompt
-from backend.features.core import usage
 from backend.features.core.domain import Stage
 from backend.features.core.models.ops import UsageRecordModel
 from backend.features.core.usage import LlmCapExceededError
@@ -28,6 +27,7 @@ from backend.features.sales.agent.situation import Label
 from backend.features.sales.models import KbKind
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from tests.conftest import spent_row
 
 TOKENS = 77
 
@@ -308,7 +308,7 @@ async def test_spend_cap_stops_before_the_call(
     session: AsyncSession, llm: Plug, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     model = llm(situation=[{"situation": "ack", "confidence": 0.9}])
-    usage.record(session, operation="sales_draft", units=5)
+    spent_row(session, operation="sales_draft", units=5)
     await session.flush()
     monkeypatch.setattr(llm_cfg, "DAILY_TOKEN_CAP", 5)
 

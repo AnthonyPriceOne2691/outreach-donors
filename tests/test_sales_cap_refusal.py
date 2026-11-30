@@ -39,7 +39,8 @@ async def world(session: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> w.Wor
 async def test_a_refused_call_in_the_window_stops_the_pass_and_takes_no_more_sites(
     session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(sales_cfg, "SEGMENT_JUDGE_CONCURRENCY", 1)  # по одному: видно, что новых нет
+    # По одному сайту: видно, что после отказа новых не берут.
+    monkeypatch.setattr(sales_cfg, "SEGMENT_JUDGE_CONCURRENCY", 1)
     owner = await hypothesis(session)
     run = await make_run(session, owner)
     sites = await candidates(session, run.id, owner.id, SHOP, NEWS)
