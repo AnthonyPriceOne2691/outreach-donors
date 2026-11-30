@@ -33,6 +33,7 @@ from backend.shared.llm import (
 )
 from backend.shared.net.retry import (
     MAX_DELAY_SEC,
+    link_words,
     maybe_delivered,
     resendable,
     unpaid,
@@ -418,6 +419,14 @@ class TestTheRetries:
     def test_no_connection_was_not_delivered(self, error: httpx.HTTPError) -> None:
         assert not maybe_delivered(error)
         assert unpaid(error)
+
+    def test_the_words_say_whether_the_request_may_have_arrived(self) -> None:
+        """«Сеть не дошла» — только когда соединения не было: после обрыва запрос мог дойти."""
+        assert (
+            link_words(httpx.ReadTimeout("молчит"))
+            == "ответ провайдера не пришёл, запрос мог дойти"
+        )
+        assert link_words(httpx.ConnectError("нет сети")) == "сеть до провайдера не дошла"
 
     def test_a_request_we_could_not_build_was_not_delivered(self) -> None:
         error = httpx.LocalProtocolError("Illegal header value b'Bearer '")

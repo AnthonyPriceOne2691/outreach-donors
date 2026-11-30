@@ -153,6 +153,15 @@ READ: Final[Rules] = {"retry_when": temporary, "retry_error": resendable}
 PAID: Final[Rules] = {"retry_when": unstarted, "retry_error": unpaid}
 
 
+def link_words(exc: httpx.HTTPError) -> str:
+    """Что случилось со связью — словами отказа: соединения не было — «сеть до провайдера не
+    дошла»; соединение было, а ответа нет (`maybe_delivered`) — запрос мог дойти, и сказать
+    «не дошла» было бы неправдой."""
+    if maybe_delivered(exc):
+        return "ответ провайдера не пришёл, запрос мог дойти"
+    return "сеть до провайдера не дошла"
+
+
 def reason_of(exc: httpx.HTTPError) -> str:
     """Ошибка связи словами — для отказа и журнала, без заголовков запроса.
 

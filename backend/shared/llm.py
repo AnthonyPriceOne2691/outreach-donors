@@ -202,7 +202,7 @@ async def post_chat(
     api_key: str,
     payload: dict[str, Any],
     topic: str,
-    operation: str | None = None,
+    operation: str,
 ) -> dict[str, Any] | Refusal:
     """Запрос к модели. `Refusal` — не получилось, и он говорит почему.
 
@@ -222,9 +222,7 @@ async def post_chat(
     hold = llm_spend.Hold(
         call_id=f"{CALL_ID_PREFIX}{uuid.uuid4().hex}",
         model=model,
-        # Без операции — строкой проверки модели, пока места вызова продаж её не назвали
-        # (следующий коммит ветки); итог ветки — операция обязательна.
-        operation=operation or PROBE_OPERATION,
+        operation=operation,
         tokens=worst_tokens(payload),
         topic=topic,
         deadline_sec=deadline_sec(http),

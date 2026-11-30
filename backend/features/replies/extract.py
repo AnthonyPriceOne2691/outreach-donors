@@ -72,8 +72,7 @@ from backend.shared.llm import (
 logger = logging.getLogger(__name__)
 
 TOPIC = "разбор ответа"
-#: Операция расхода вызова (разбор ответа в цену, `replies/pipeline`): ей пишется резерв до вызова (`llm.post_chat`).
-OPERATION = "reply_parse"
+OPERATION = "reply_parse"  # операция расхода (`replies/pipeline`): ей — резерв до вызова модели
 
 #: Потолок вывода. Форма короткая, размышлять тут не о чем.
 TOKENS_REASONING = 1200

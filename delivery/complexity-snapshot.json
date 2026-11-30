@@ -2817,9 +2817,9 @@
       "worst": "store_price:50"
     },
     "backend/features/replies/extract.py": {
-      "lines": 501,
+      "lines": 500,
       "complexity": 9,
-      "worst": "parse_form:343"
+      "worst": "parse_form:342"
     },
     "backend/features/replies/form_data.py": {
       "lines": 194,
@@ -4202,9 +4202,9 @@
       "worst": "is_demo:19"
     },
     "backend/shared/llm.py": {
-      "lines": 500,
+      "lines": 498,
       "complexity": 8,
-      "worst": "_chat:264"
+      "worst": "_chat:262"
     },
     "backend/shared/llm_cache.py": {
       "lines": 55,
@@ -4252,9 +4252,9 @@
       "worst": "ascii_host:51"
     },
     "backend/shared/net/retry.py": {
-      "lines": 240,
+      "lines": 249,
       "complexity": 7,
-      "worst": "with_retries:184"
+      "worst": "with_retries:193"
     },
     "backend/shared/net/url_guard.py": {
       "lines": 453,

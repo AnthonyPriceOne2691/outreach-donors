@@ -41,7 +41,7 @@ import httpx
 from backend.config import contacts as cfg
 from backend.features.contacts.quality import Candidate
 from backend.features.core.domain import ContactSource, ContactStatus
-from backend.shared.net.retry import reason_of, unsent, unstarted, with_retries
+from backend.shared.net.retry import link_words, reason_of, unsent, unstarted, with_retries
 
 logger = logging.getLogger(__name__)
 
@@ -361,7 +361,7 @@ class HunterProvider:
             )
         except httpx.HTTPError as exc:
             # Без цепочки у несобранного запроса: в тексте исключения ключ.
-            error = ProviderError(f"сеть до провайдера не дошла: {reason_of(exc)}")
+            error = ProviderError(f"{link_words(exc)}: {reason_of(exc)}")
             raise error from None if unsent(exc) else exc
 
         if response.status_code == httpx.codes.UNAUTHORIZED:
