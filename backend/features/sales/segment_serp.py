@@ -285,6 +285,7 @@ async def collect(
             kept=bool(watch.tasks) and set(watch.tasks) <= stored | trail.saved,
             mode=provider_mode(provider),
             paid=watch.paid,
+            lost=watch.lost_usd,
         )
         raise
     late = [keyword for keyword in found.lost_keywords if keyword in watch.tasks]
@@ -297,6 +298,7 @@ async def collect(
             late=len(late),
             total=found.keywords + len(found.lost_keywords),  # спрошено: пришли и нет
             paid=watch.paid,
+            lost=watch.lost_usd,
             now=now,
         )
         raise SerpLateError(words)
@@ -308,7 +310,9 @@ async def collect(
         ids |= await domains.ensure_domains(found.hosts[start : start + CHUNK])
     new = await _insert_new(session, _rows(run, found, ids))
     partial = _partial(run)
-    paid_before = float(partial.get("paid_usd") or 0.0)
+    # Оплачено мимо этой покупки: прошлыми проходами до сбоя и постановками без ответа — их
+    # оценка (`watch.lost_usd`) в журнале уже есть, и без неё отчёт разошёлся бы с ним.
+    paid_before = float(partial.get("paid_usd") or 0.0) + watch.lost_usd
     tally = {
         "keywords": found.keywords,
         "results": found.results,
@@ -318,7 +322,7 @@ async def collect(
         "dropped": found.dropped,
         "empty_keywords": list(found.empty_keywords),
         "lost_keywords": list(found.lost_keywords),
-        # Расход выдачи прогона — за все попытки: оплаченное до сбоя и эта покупка.
+        # Расход выдачи прогона — за все попытки: оплаченное мимо покупки (выше) и она сама.
         "cost_usd": round(paid_before + found.cost_usd, 4),
         "mode": provider_mode(provider),
         "tasks": partial.get("tasks") or {},
@@ -356,15 +360,17 @@ async def _late(
     late: int,
     total: int,
     paid: set[str],
+    lost: float,
     now: datetime,
 ) -> str:
     """Выдача оплачена, а `late` ключей не пришли: потраченное этим проходом — строкой расхода;
     в след покупки — оплаченное, задачи с записанной ценой и с какого прохода ждём; слова — в
-    ход прогона; всё — коммитом, до повтора задачи (откат унёс бы и строку, и след)."""
+    ход прогона; всё — коммитом, до повтора задачи (откат унёс бы и строку, и след). Постановки
+    без ответа (`lost`) в журнале уже оценкой источника — здесь они только в следе."""
     if spent:
         usage.record(session, operation=SERP_OPERATION, amount_usd=spent)
     partial = _partial(run)
-    paid_usd = round(float(partial.get("paid_usd") or 0.0) + spent, 4)
+    paid_usd = round(float(partial.get("paid_usd") or 0.0) + spent + lost, 4)
     words = LATE.format(late=late, total=total)
     trail = {
         **partial,
@@ -377,13 +383,27 @@ async def _late(
     await session.commit()
     logger.warning(
         "сбор продаж: оплаченная выдача не пришла — проход встаёт до повтора",
-        extra={"run": run.id, "late": late, "total": total, "amount_usd": round(spent, 4)},
+        extra={
+            "run": run.id,
+            "late": late,
+            "total": total,
+            "amount_usd": round(spent, 4),
+            "lost_usd": round(lost, 4),
+        },
     )
     return words
 
 
-def _failure_words(spent: float, *, kept: bool, mode: str | None) -> str:
-    """Что будет с оплаченной выдачей на следующем проходе — словами, до него."""
+def _failure_words(spent: float, *, kept: bool, mode: str | None, lost: float = 0.0) -> str:
+    """Что будет с оплаченной выдачей на следующем проходе — словами, до него. Постановка без
+    ответа (`lost`) номеров задач не оставила: её ключи купятся заново, прочие — по номерам."""
+    if lost:
+        estimate = f"{_money(lost)} по смете"
+        money = f"{_money(spent + lost)}, из них {estimate}" if spent else estimate
+        return (
+            f"выдача упала после оплаты ({money}: ответ на постановку не пришёл) — ключи без "
+            "номера задачи следующий проход купит заново"
+        )
     if kept:
         return (
             f"выдача упала после оплаты ({_money(spent)}): номера задач сохранены — следующий "
@@ -405,16 +425,19 @@ async def _paid_anyway(
     kept: bool,
     mode: str | None,
     paid: set[str],
+    lost: float,
 ) -> None:
     """Выдача упала после оплаты: потраченное — строкой расхода и в след покупки (с задачами,
     чья цена в нём, — `PAID_TASKS`), что будет со следующим проходом — словами в ходе прогона;
-    всё — коммитом, до повтора задачи."""
-    if not spent:
+    всё — коммитом, до повтора задачи. Постановка без ответа (`lost`, оценка источника по
+    смете) в журнале уже есть — здесь она только в следе и в словах."""
+    if not spent and not lost:
         return
-    usage.record(session, operation=SERP_OPERATION, amount_usd=spent)
+    if spent:
+        usage.record(session, operation=SERP_OPERATION, amount_usd=spent)
     partial = _partial(run)
-    paid_usd = round(float(partial.get("paid_usd") or 0.0) + spent, 4)
-    words = _failure_words(spent, kept=kept, mode=mode)
+    paid_usd = round(float(partial.get("paid_usd") or 0.0) + spent + lost, 4)
+    words = _failure_words(spent, kept=kept, mode=mode, lost=lost)
     # Расход в отчёте — как в журнале уже сейчас, до повтора: прогон может так и остаться
     # остановленным, а панель расхода читает `cost_usd`.
     trail = {**partial, "paid_usd": paid_usd, "cost_usd": paid_usd}
@@ -424,5 +447,11 @@ async def _paid_anyway(
     await session.commit()
     logger.warning(
         "сбор продаж: выдача упала после оплаты — расход записан",
-        extra={"run": run.id, "amount_usd": round(spent, 4), "rebuy": not kept, "mode": mode},
+        extra={
+            "run": run.id,
+            "amount_usd": round(spent, 4),
+            "lost_usd": round(lost, 4),
+            "rebuy": not kept or bool(lost),
+            "mode": mode,
+        },
     )

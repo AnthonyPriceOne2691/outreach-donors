@@ -68,12 +68,20 @@ from backend.features.contacts.provider import (
     _raise_refusal,
     transient,
 )
-from backend.features.core.domain import GONE_STATUSES, MessageStatus
+from backend.features.core import usage_holds
+from backend.features.core.domain import GONE_STATUSES, MessageStatus, Stage
 from backend.features.core.models.outreach import MessageModel
 from backend.features.letters.chain import FIRST_STEP
 from backend.features.sales import hunter_codes
 from backend.features.sales.models import LeadStatus, SalesLeadModel, SalesThreadModel
-from backend.shared.net.retry import RateLimiter, link_words, reason_of, unsent, with_retries
+from backend.shared.net.retry import (
+    RateLimiter,
+    link_words,
+    maybe_delivered,
+    reason_of,
+    unsent,
+    with_retries,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +92,8 @@ KNOWN = (FIXTURE, LIVE)
 MADE_UP = "адрес проверен тестовым проверяльщиком — очистите базу заново"
 #: Операция журнала расхода: платная проверка адреса, единица — проверка.
 OPERATION = "sales_verify"
+#: Тема журнала: повторы связи и оценка потерянного вердикта.
+TOPIC = "продажи: проверка адреса"
 
 #: Попыток на адрес: 429, 5xx и обрыв связи бывают временными (`net/retry.with_retries`).
 ATTEMPTS = 3
@@ -245,11 +255,18 @@ class HunterVerifier:
                     timeout=contacts_cfg.HUNTER_TIMEOUT_SEC,
                 ),
                 attempts=ATTEMPTS,
-                topic="продажи: проверка адреса",
+                topic=TOPIC,
                 limiter=self._limiter,
                 retry_when=transient,
             )
         except httpx.HTTPError as exc:
+            if maybe_delivered(exc):
+                # Вердикт потерян, а проверку Hunter мог списать: одна проверка — оценкой в
+                # расход (30.11.2026), иначе месячный потолок её не увидит. Вердикты пишет
+                # очистка (`cleaning._write`).
+                await usage_holds.estimate(
+                    operation=OPERATION, topic=TOPIC, units=1, stage=Stage.SALES
+                )
             # Несобранный запрос — без цепочки причин: текст такого исключения
             # несёт заголовок целиком, а в нём ключ (`net.retry.reason_of`).
             error = ProviderError(f"{link_words(exc)}: {reason_of(exc)}")

@@ -3807,9 +3807,9 @@
       "worst": "sites_per_result:39"
     },
     "backend/features/sales/segment_jobs.py": {
-      "lines": 421,
+      "lines": 423,
       "complexity": 7,
-      "worst": "put_due:352"
+      "worst": "put_due:354"
     },
     "backend/features/sales/segment_judge.py": {
       "lines": 321,
@@ -3897,7 +3897,7 @@
       "worst": "remembered:151"
     },
     "backend/features/sales/segment_serp.py": {
-      "lines": 429,
+      "lines": 458,
       "complexity": 12,
       "worst": "collect:257"
     },
@@ -4012,9 +4012,9 @@
       "worst": "after_spent:48"
     },
     "backend/features/sales/verifier.py": {
-      "lines": 407,
+      "lines": 424,
       "complexity": 8,
-      "worst": "verify:213"
+      "worst": "verify:223"
     },
     "backend/features/sales/verify_again.py": {
       "lines": 184,
