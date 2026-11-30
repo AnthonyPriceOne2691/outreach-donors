@@ -124,6 +124,8 @@ async def judge_stage(
                 stopped=stopped,
             )
             await _save_judged(deps, run, part)
+            if part.capped is not None:  # строгий потолок в вызове: пачка сохранена, прогон встаёт
+                raise part.capped
             stopped = stopped or part.summary.stopped
             if topics is not None:
                 await topics.classify(http, chunk, candidates.texts, part.homes, stopped=stopped)

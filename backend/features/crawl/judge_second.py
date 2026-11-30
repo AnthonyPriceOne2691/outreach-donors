@@ -361,9 +361,14 @@ class SecondRound:
         # Срок суда второй модели — срок фактов первой, на микросекунду раньше (шапка модуля).
         term = judged_at - timedelta(microseconds=1)
         # Признак донора-каталога — тот же, что у первого круга: он о доноре, а не о модели.
-        again = await judge_seen(
-            session, case_, seen, client=self.client, now=term, catalog_donor=catalog_donor
-        )
+        try:
+            again = await judge_seen(
+                session, case_, seen, client=self.client, now=term, catalog_donor=catalog_donor
+            )
+        except LlmCapExceededError as exc:  # строгий потолок в самом вызове — как проверка выше
+            logger.warning("судья рекламодателей: потолок в вызове — второй круг встаёт: %s", exc)
+            self.stopped = str(exc)
+            return first
         tally.add(self.model, again)
         spent = first.tokens + again.tokens
         if again.advice is None:

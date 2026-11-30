@@ -760,6 +760,39 @@ class TestPulseAndJudgeChunks:
 
         assert seen == [before + 1], "«идёт» фиксируется до покупки выдачи"
 
+    async def test_a_strict_cap_refusal_in_the_call_stops_the_run_after_the_chunk(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Строгий потолок отказал вызову судьи (30.11.2026): вердикты пачки уже в базе, а прогон
+        встаёт причиной потолка — как у ранней проверки, а не судит дальше без модели."""
+        monkeypatch.setattr("backend.config.judge.MODE", JudgeMode.SHADOW)
+        monkeypatch.setattr("backend.config.judge.HOME_CHECK", False)
+        monkeypatch.setattr("backend.features.runs.judge_stage.JUDGE_CHUNK", 2)
+
+        async def fake(http: object, **kwargs: object) -> Judgement:
+            if kwargs["host"] == "b.com":
+                raise LlmCapExceededError("не хватает лимита раздела «Аутрич» на сегодня")
+            return Judgement(
+                Intent.REFERS_OUT, Recommendation.ACCEPT, "Заголовок", "обзоры", "m", 400
+            )
+
+        monkeypatch.setattr("backend.features.donors.judging.judge_host", fake)
+        serp = TestTheJudgeStandsBeforeTheBill.Titled(["https://a.com/x", "https://b.com/x"])
+
+        with pytest.raises(LlmCapExceededError, match="Аутрич"):
+            await execute_run(
+                await _deps(session, serp, _ahrefs({"a.com": GOOD, "b.com": GOOD})),
+                RunRequest(
+                    keywords=["k"],
+                    country="us",
+                    thresholds=T,
+                    settings_id=await _settings_id(session),
+                ),
+            )
+
+        judged = await DonorRepository(session).fresh_judged(["a.com", "b.com"])
+        assert set(judged) == {"a.com"}, "вердикт пачки сохранён до остановки"
+
     async def test_judged_chunks_survive_a_stop_mid_pass(
         self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
     ) -> None:

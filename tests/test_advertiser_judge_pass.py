@@ -41,7 +41,7 @@ from backend.features.crawl.sample import sampled
 from backend.shared.llm import ModelUnreadyError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.conftest import held, model_fact
+from tests.conftest import HoldBook, held, model_fact
 from tests.test_advertiser_judge import (
     HOME_HTML,
     JUDGE_MODEL,
@@ -337,6 +337,27 @@ async def test_no_credits_stops_the_pass_and_the_next_chunks_ask_nobody(
     assert report.refusals == {"нет кредитов": 1}
     assert await _judgements(session) == []
     assert await _spend(session) == []
+
+
+async def test_no_room_in_the_strict_cap_stops_the_pass_in_words(
+    session: AsyncSession, monkeypatch: pytest.MonkeyPatch, model_holds: HoldBook
+) -> None:
+    """Строгий потолок (30.11.2026): худшему случаю вызова нет места — вызова нет, и проход встаёт
+    словами потолка, как у ранней проверки, а не падает; остальные случаи — в остатке."""
+    monkeypatch.setattr(judge_pass, "CHUNK", 2)
+    await _candidates(session, *_pending(*SAMPLE, *OUTSIDE[:1]))
+    model = Model(httpx.Response(200, json={"choices": []}))
+    model_holds.refuse = "не хватает лимита раздела «Аутрич» на сегодня"
+    site = Site()
+
+    async with site.client() as http:
+        report = await run_pass(
+            session, await plan_pass(session), client=client_of(model), http=http, delay=0
+        )
+
+    assert model.requests == []
+    assert (report.stopped, report.left) == ("не хватает лимита раздела «Аутрич» на сегодня", 5)
+    assert await _judgements(session) == []
 
 
 async def test_a_cap_stops_the_pass_before_the_next_chunk(

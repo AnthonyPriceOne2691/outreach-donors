@@ -272,6 +272,8 @@ async def backfill(
         if outcome.summary.index_usd:
             usage.record(session, operation=SERP_OPERATION, amount_usd=outcome.summary.index_usd)
         await session.commit()
+        if outcome.capped is not None:  # строгий потолок в вызове: пачка сохранена, досуд встаёт
+            raise outcome.capped
         summary.merge(outcome.summary)
         if progress is not None:
             progress(min(start + CHUNK, len(judged)), len(judged))
