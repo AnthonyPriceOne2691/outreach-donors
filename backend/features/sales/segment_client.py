@@ -52,6 +52,9 @@ from backend.shared.llm import (
 logger = logging.getLogger(__name__)
 
 TOPIC = "судья сегмента продаж"
+#: Операция журнала расхода (`core/usage.OPERATION_PROVIDERS`): ей пишется резерв модели до вызова
+#: (`llm.post_chat`) и строка расхода судьи; её считает потолок продаж (`segment_judge`).
+OPERATION = "sales_segment_judge"
 #: Версия промпта. Меняется при КАЖДОЙ правке файла промпта: вердикт хранит её, и точность
 #: против человека считается по версии; кэш вердиктов отдаёт только вердикты своей версии.
 #: v2 — сайт о бизнесах вида — не бизнес вида. v3 — признак сегмента, которого нет в тексте, —
@@ -336,9 +339,16 @@ class SegmentClient(ModelClient):
         """Обычный тариф — общий `post_chat`, как был; Flex — с повторами 429 и сроком вызова."""
         if self._tier is JudgeTier.FLEX:
             return await self._flex.post(
-                self._http, api_key=self._api_key, payload=payload, topic=TOPIC, host=host
+                self._http,
+                api_key=self._api_key,
+                payload=payload,
+                topic=TOPIC,
+                operation=OPERATION,
+                host=host,
             )
-        return await post_chat(self._http, api_key=self._api_key, payload=payload, topic=TOPIC)
+        return await post_chat(
+            self._http, api_key=self._api_key, payload=payload, topic=TOPIC, operation=OPERATION
+        )
 
     async def ask(self, *, user: str, system: str, schema: dict[str, Any], host: str = "") -> Asked:
         """Один вызов строгой формы; отказ, обрезанный и пустой ответ — словами, с токенами."""

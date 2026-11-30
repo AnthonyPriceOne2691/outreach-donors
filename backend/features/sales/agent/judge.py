@@ -54,6 +54,7 @@ from backend.features.sales.agent import (
     judge_cta,
     judge_rules,
     judge_theirs,
+    parts,
     reading,
 )
 from backend.features.sales.agent.facts import Context
@@ -258,6 +259,7 @@ async def _model(check: GuardInput, context: Context, prompt: Path) -> Verdict:
             user=user_message(check, context),
             model=llm_cfg.SALES_JUDGE_MODEL,
             topic=TOPIC,
+            operation=parts.JUDGE_OPERATION,
             schema=SCHEMA,
         )
         if isinstance(answer, Refusal):

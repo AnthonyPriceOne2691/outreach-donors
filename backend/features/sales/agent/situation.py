@@ -245,6 +245,7 @@ async def classify(
         user=user_message(conversation.turns, tags=tags),
         model=llm_cfg.SALES_SITUATION_MODEL,
         topic=TOPIC,
+        operation=OPERATION,
     )
     if isinstance(answer, Refusal):
         raise DraftUnavailableError(

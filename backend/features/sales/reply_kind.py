@@ -449,6 +449,7 @@ class KindClient(ModelClient):
             api_key=self._api_key,
             payload=build_payload(self._model, user=hidden.text),
             topic=TOPIC,
+            operation=OPERATION,
         )
         if isinstance(body, Refusal):
             return Unanswered(f"модель не ответила: {body}", permanent=body.permanent)

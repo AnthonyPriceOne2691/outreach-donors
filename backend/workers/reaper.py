@@ -68,6 +68,7 @@ from backend.config import sales as sales_cfg
 from backend.config import sales_plan as plan_cfg
 from backend.config import storage
 from backend.config.startup_checks import check_storage
+from backend.features.core import usage_holds
 from backend.features.crawl.lifecycle import recover as recover_crawls
 from backend.features.ops import access_watch, silence
 from backend.features.ops.alarm_feed import Feed
@@ -242,6 +243,7 @@ async def sweep() -> None:
                 ),
             )
         await _return_dns_letters(factory)
+        await _expire_model_holds(factory)
     finally:
         await engine.dispose()
 
@@ -260,6 +262,19 @@ async def _return_dns_letters(factory: async_sessionmaker[Any]) -> None:
             await session.commit()
     except Exception:
         logger.exception("Разбор: письма с отказом DNS не вернулись — следующий проход повторит")
+
+
+async def _expire_model_holds(factory: async_sessionmaker[Any]) -> None:
+    """Резервы вызовов модели, не закрытые к сроку, — в оценку (`core/usage_holds.expire`, 28.11.2026):
+    процесс упал посреди вызова или не записал расчёт. Это тоже разбор мёртвых — каждый проход.
+    Упал перевод — строка журнала, а не неудача разбора: резерв и так в расходе, следующий проход
+    повторит."""
+    try:
+        async with factory() as session:
+            await usage_holds.expire(session, now=datetime.now(UTC))
+            await session.commit()
+    except Exception:
+        logger.exception("Разбор: резервы вызовов модели не переведены в оценку — повторит проход")
 
 
 def _told(what: str, outcome: Recovery) -> None:

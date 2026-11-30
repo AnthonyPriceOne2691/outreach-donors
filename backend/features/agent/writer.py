@@ -49,6 +49,8 @@ from backend.shared.llm import (
 logger = logging.getLogger(__name__)
 
 TOPIC = "черновик ответа"
+#: Операция расхода вызова (черновик агента переписки): ей пишется резерв до вызова (`llm.post_chat`).
+OPERATION = "agent_draft"
 PROMPT_VERSION = "agent-answer-v1"
 PROMPT_PATH = Path(__file__).with_name("prompts") / "answer.md"
 
@@ -259,6 +261,7 @@ class AgentWriter(ModelClient):
                 request.model or self._model, user=hidden.text, prompt=request.prompt
             ),
             topic=TOPIC,
+            operation=OPERATION,
         )
         if isinstance(body, Refusal):
             raise DraftUnavailableError(str(body), permanent=body.permanent)

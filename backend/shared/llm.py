@@ -21,26 +21,86 @@
 повторялся как частота, а прогон с ним стартовал, покупал выдачу и уводил сайты «на проверку: сбой».
 Теперь прогон до первой траты спрашивает модель (`probe`, `unready`): любой отказ — прогон не
 начинается, причина — словами оператору (`words_of`). Остаток счёта обычным ключом не узнать.
+
+**Вызов, который мог дойти, не повторяется вслепую и не бесплатен** (слово владельца 28.11.2026).
+Таймаут чтения, обрыв посреди ответа и 5xx посредника случаются, когда запрос уже дошёл: провайдер
+мог досчитать ответ и взять деньги. До этого дня такой вызов повторялся до трёх раз, и ни одна
+попытка без ответа не оставляла в расходе ничего. Теперь повтор — только когда соединения не было
+или провайдер заведомо не начинал работу (429 частоты, 503 перегрузки: `_passes`); а до каждого
+вызова в расход пишется резерв худшего случая (`worst_tokens`, `llm_spend`): ответ пришёл или отказ
+заведомо бесплатен (`paid`) — резерв снимается, иначе остаётся оценкой. Решать, звать ли модель
+ещё раз, остаётся вызывающему, и следующий вызов посчитается так же. У каждого вызова своя метка
+(`X-Client-Request-Id`): по ней провайдер найдёт вызов, ответ которого потерян.
 """
 
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
-from enum import StrEnum
+import uuid
+from dataclasses import replace
 from typing import Any
 
 import httpx
 
 from backend.config import llm as llm_cfg
-from backend.shared import llm_marks
-from backend.shared.net.retry import reason_of, temporary, unsent, with_retries
+from backend.shared import llm_marks, llm_spend
+from backend.shared.llm_refusal import (
+    KEY_STATUSES,
+    KEY_WORDS,
+    NO_CREDITS_MARKS,
+    NO_CREDITS_WORDS,
+    OUTPUT_LIMIT_MARK,
+    PERMANENT_STATUSES,
+    REGION_MARK,
+    SILENT_WORDS,
+    Refusal,
+    RefusalKind,
+    marks_of,
+    message_of,
+    no_credits,
+    out_of_room,
+    paid,
+    unreached,
+    unusable_key,
+    words_of,
+)
+from backend.shared.net.retry import (
+    MAX_DELAY_SEC,
+    unpaid,
+    unsent,
+    unstarted,
+    with_retries,
+)
 
 logger = logging.getLogger(__name__)
 
-#: Сколько раз пробуем один вызов модели. Перегрузка у провайдера
-#: проходит сама, а вызов стоит денег только когда он удался.
+#: Разбор отказов живёт в `llm_refusal.py`; его имена — и отсюда, как до переезда (28.11.2026).
+__all__ = [
+    "KEY_STATUSES",
+    "KEY_WORDS",
+    "NO_CREDITS_MARKS",
+    "NO_CREDITS_WORDS",
+    "OUTPUT_LIMIT_MARK",
+    "PERMANENT_STATUSES",
+    "REGION_MARK",
+    "SILENT_WORDS",
+    "Refusal",
+    "RefusalKind",
+    "no_credits",
+    "words_of",
+]
+
+#: Сколько раз пробуем один вызов модели. Повторяется только то, что точно не оплачено:
+#: соединения не было (`net.retry.unpaid`) или провайдер не начинал работу (`_passes`).
+#: Ответ, потерянный после отправки, не повторяется: запрос мог дойти и быть оплачен.
 ATTEMPTS = 3
+
+#: Метка вызова (`X-Client-Request-Id`): провайдер пишет её у себя, и по ней найдёт вызов,
+#: ответ которого потерян. Только ASCII и не длиннее 512 знаков — иначе отказ 400.
+CALL_ID_PREFIX = "od-"
+CALL_ID_HEADER = "X-Client-Request-Id"
+#: Запас срока резерва сверх попыток и пауз (`deadline_sec`): сторож не должен опередить расчёт.
+HOLD_MARGIN_SEC = 120.0
 
 API_URL = "https://api.openai.com/v1/chat/completions"
 
@@ -84,69 +144,6 @@ def reasoning_effort(model: str, wanted: str) -> str:
     return next(step for step in EFFORT_SCALE[EFFORT_SCALE.index(wanted) :] if step in steps)
 
 
-#: Статусы, на которых повтор бессмысленен: ключ, права или сама форма
-#: запроса. Разделение то же, что у клиента Ahrefs, и по той же причине —
-#: «повторить позже» на протухшем ключе это вечный цикл с бодрым текстом.
-PERMANENT_STATUSES = frozenset({400, 401, 403, 404, 422})
-#: Ключ не принят: неверный, отозван или без прав на модель.
-KEY_STATUSES = frozenset({401, 403})
-#: «Нет кредитов» в теле отказа (`error.type`, `error.code`). Ответ OpenAI 20.10.2026: 429,
-#: `type: insufficient_quota`, `code: credit_balance_exhausted`; прежде — `insufficient_quota`
-#: в обоих.
-NO_CREDITS_MARKS = frozenset({"insufficient_quota", "credit_balance_exhausted"})
-#: «Нет кредитов» и словами отказа — если признака в теле нет (разбор 23.11.2026: какими признаками
-#: пришёл 429 «You have no credits remaining…», журнал не сохранил). Без «billing»: им кончается и
-#: 429 частоты бесплатной учётки; слова частоты (`RATE_WORDS`) перевешивают.
-NO_CREDITS_PHRASES = ("no credits", "credit balance", "exceeded your current quota")
-RATE_WORDS = "rate limit"
-#: 403 «страна запроса не обслуживается» (`error.code` или `error.type`): ключ годен, а модель отсюда
-#: недоступна — это не «ключ не принят», а «модель не ответила» с причиной (`words_of`).
-REGION_MARK = "unsupported_country_region_territory"
-
-#: Слова оператору (слово владельца 20.10.2026): нет кредитов — ими же и `str()` такого отказа на
-#: любом экране (заметка разбора, черновик агента, «Написать заново»); подробности провайдера — в
-#: журнале (`post_chat`). Два других — почему прогон не начат (`words_of`).
-NO_CREDITS_WORDS = "у модели нет кредитов — пополните счёт OpenAI"
-KEY_WORDS = "ключ модели не принят — проверьте ключ"
-SILENT_WORDS = "модель не ответила ({why}) — проверить счёт нельзя, прогон не начат"
-
-
-class RefusalKind(StrEnum):
-    NETWORK = "сеть"  # до провайдера не дошли
-    REFUSED = "отказ"  # провайдер ответил и отказал
-    FORMAT = "формат"  # ответил, но разобрать нечего
-    LOCAL = "запрос"  # запрос не собран у нас: ключ или заголовок
-    NO_CREDITS = "нет кредитов"  # на счету ключа нет денег: пополнить может только человек
-
-
-@dataclass(frozen=True, slots=True)
-class Refusal:
-    """Почему вызов не удался. Отдаётся вызывающему наравне с ответом.
-
-    `permanent` — это не «серьёзность», а указание, что делать: повтор
-    не поможет, чинить надо ключ, права или запрос. `status` — код ответа
-    провайдера, если он ответил, `marks` — признаки из тела отказа (`error.type`,
-    `error.code`): по ним «ключ не принят» (`words_of`).
-    """
-
-    kind: RefusalKind
-    detail: str
-    permanent: bool
-    status: int | None = None
-    marks: frozenset[str] = frozenset()
-
-    @property
-    def no_credits(self) -> bool:
-        """Нет кредитов: проход встаёт, а не зовёт модель вхолостую (слово владельца 20.10.2026)."""
-        return self.kind is RefusalKind.NO_CREDITS
-
-    def __str__(self) -> str:
-        if self.no_credits:
-            return NO_CREDITS_WORDS  # что делать — словами; ответ провайдера — в журнале
-        what = "чинить" if self.permanent else "можно повторить"
-        return f"модель, {self.kind} ({what}): {self.detail}"
-
-
 class ModelClient:
     """Каркас клиента одного вида вызовов модели: модель, ключ и HTTP-клиент.
 
@@ -181,82 +178,11 @@ class ModelClient:
             await self._http.aclose()
 
 
-def _error_of(response: httpx.Response) -> dict[str, Any]:
-    """Объект `error` тела отказа; тело не JSON или объекта нет — пусто."""
-    try:
-        body = response.json()
-    except ValueError:
-        # Не JSON — законный случай для страницы прокси или шлюза.
-        # Тело всё равно уедет в ноту целиком, но молчать о разборе нельзя.
-        logger.debug("отказ провайдера пришёл не в JSON, берём тело как есть")
-        return {}
-    error = body.get("error") if isinstance(body, dict) else None
-    return error if isinstance(error, dict) else {}
-
-
-def _message_of(response: httpx.Response) -> str:
-    """Внятная фраза провайдера, если она есть, иначе сырое тело."""
-    message = _error_of(response).get("message")
-    return str(message)[:300] if message else response.text[:300]
-
-
-def _marks_of(response: httpx.Response) -> frozenset[str]:
-    """Признаки отказа из тела (`error.type`, `error.code`); тела или их нет — пусто."""
-    error = _error_of(response)
-    return frozenset(str(error[field]) for field in ("type", "code") if error.get(field))
-
-
-def no_credits(response: httpx.Response) -> bool:
-    """На счету ключа нет денег: 402 — у любого провайдера; 429 — с признаком в теле
-    (`NO_CREDITS_MARKS`) или словами (`NO_CREDITS_PHRASES`) без слов частоты: частота проходит
-    сама, пустой счёт — нет."""
-    if response.status_code == 402:
-        return True
-    if response.status_code != 429:
-        return False
-    if _marks_of(response) & NO_CREDITS_MARKS:
-        return True
-    words = _message_of(response).lower()
-    return RATE_WORDS not in words and any(phrase in words for phrase in NO_CREDITS_PHRASES)
-
-
 def _passes(response: httpx.Response) -> bool:
-    """Повторять ли ответ модели: временный по коду (`net.retry.temporary`), но не «нет
-    кредитов» — повтор пустого счёта втрое дольше ведёт к тому же отказу."""
-    return temporary(response) and not no_credits(response)
-
-
-def _unusable_key(api_key: str, topic: str) -> Refusal | None:
-    """Ключ, с которым запрос не собрать. `None` — ключ годится для заголовка."""
-    if not api_key.strip():
-        # Пустой ключ — не сбой связи, и повтор его не починит. Без этой
-        # проверки httpx не собирает заголовок `Bearer ` и роняет
-        # LocalProtocolError — наследника HTTPError, то есть «сеть, можно
-        # повторить». 24.09.2026 судья на сервере без ключа так записал
-        # 44 домена прогона №21: отказ звал повторять, а чинить надо было
-        # настройку.
-        detail = "LLM_API_KEY не задан — впишите ключ модели в .env"
-    elif not api_key.isascii():
-        # Ключ едет в HTTP-заголовке, а заголовки только ASCII. Без этой
-        # проверки httpx роняет UnicodeEncodeError мимо всей обработки
-        # отказов: вызывающий получает трассировку, которая не называет
-        # ни ключ, ни что делать. Тот же класс, что у секрета приёма —
-        # он тоже едет заголовком и тоже обязан быть латиницей.
-        detail = "ключ модели содержит не-ASCII символы — заголовок с ним не собрать"
-    else:
-        return None
-    logger.error("%s: %s", topic, detail)
-    return Refusal(RefusalKind.LOCAL, detail, permanent=True)
-
-
-def _unreached(exc: httpx.HTTPError) -> Refusal:
-    """До провайдера не дошли. Обрыв связи повторяем, несобранный запрос — нет:
-    он не собран у нас, и повтор соберёт его так же (пробел или перевод
-    строки в ключе, битый заголовок). Текст отказа — без заголовков: в них
-    ключ модели (`net.retry.reason_of`)."""
-    if unsent(exc):
-        return Refusal(RefusalKind.LOCAL, reason_of(exc), permanent=True)
-    return Refusal(RefusalKind.NETWORK, reason_of(exc), permanent=False)
+    """Повторять ли ответ модели: провайдер работу не начинал (`net.retry.unstarted` — частота и
+    перегрузка), и это не «нет кредитов» — повтор пустого счёта втрое дольше ведёт к тому же
+    отказу. 500, 502 и 504 не повторяются: запрос мог дойти до модели (шапка модуля)."""
+    return unstarted(response) and not no_credits(response)
 
 
 def tiered(payload: dict[str, Any]) -> dict[str, Any]:
@@ -276,49 +202,94 @@ async def post_chat(
     api_key: str,
     payload: dict[str, Any],
     topic: str,
+    operation: str,
 ) -> dict[str, Any] | Refusal:
-    """Запрос к модели. `Refusal` — не получилось, и он говорит почему. Исход — в общий след
-    (`llm_marks`): сторож модели живёт в другом процессе (23.11.2026). Частота — не в след: 429 без
-    «нет кредитов» проходит сам."""
-    answer = await _chat(http, api_key=api_key, payload=payload, topic=topic)
+    """Запрос к модели. `Refusal` — не получилось, и он говорит почему.
+
+    `operation` — операция расхода вызывающего (`core/usage.OPERATION_PROVIDERS`): ей пишется
+    резерв, и по ней резерв видит лимит своей части потолка. Обязательна: место вызова без
+    операции не соберётся, и резерв не уйдёт в чужую часть. До вызова — резерв худшего случая
+    (`llm_spend.reserve`); не записан — вызова нет, отказ `LEDGER`. После — расчёт: ответ пришёл
+    или отказ заведомо бесплатен — резерв снимается, иначе остаётся оценкой (`paid`).
+
+    Исход — в общий след (`llm_marks`): сторож модели живёт в другом процессе (23.11.2026).
+    Частота — не в след: 429 без «нет кредитов» проходит сам."""
     model = str(payload.get("model") or "")
+    refusal = unusable_key(api_key, topic)
+    if refusal is not None:
+        await _trace(model, refusal)
+        return refusal
+    hold = llm_spend.Hold(
+        call_id=f"{CALL_ID_PREFIX}{uuid.uuid4().hex}",
+        model=model,
+        operation=operation,
+        tokens=worst_tokens(payload),
+        topic=topic,
+        deadline_sec=deadline_sec(http),
+    )
+    ticket = await llm_spend.reserve(hold)
+    if ticket.hold_id is None:
+        return Refusal(RefusalKind.LEDGER, ticket.why, permanent=ticket.permanent)
+
+    answer = await _chat(http, api_key=api_key, payload=payload, topic=topic, call_id=hold.call_id)
+    if paid(answer):
+        await llm_spend.keep(ticket)
+        answer = replace(answer, tokens=hold.tokens)  # type: ignore[type-var]  # paid — только Refusal
+        logger.warning(
+            "%s: модель могла взять деньги без счёта (%s) — в расходе оценка %s токенов",
+            topic,
+            answer,
+            hold.tokens,
+            extra={"call_id": hold.call_id, "operation": operation},
+        )
+    else:
+        await llm_spend.release(ticket)
+    await _trace(model, answer)
+    return answer
+
+
+async def _trace(model: str, answer: dict[str, Any] | Refusal) -> None:
+    """Исход вызова — в общий след сторожа модели (`llm_marks`). Частота — не в след: 429 без
+    «нет кредитов» проходит сам. Ключ не задан — тоже исход: сторож его видит."""
     if not isinstance(answer, Refusal):
         await llm_marks.answered(model)
     elif answer.no_credits:
         await llm_marks.broke(model, answer.detail)
     elif answer.status != 429:
         await llm_marks.refused(model, answer.detail)
-    return answer
 
 
 async def _chat(
-    http: httpx.AsyncClient, *, api_key: str, payload: dict[str, Any], topic: str
+    http: httpx.AsyncClient,
+    *,
+    api_key: str,
+    payload: dict[str, Any],
+    topic: str,
+    call_id: str,
 ) -> dict[str, Any] | Refusal:
-    """Запрос и разбор отказа — без следа: его пишет `post_chat`."""
+    """Запрос и разбор отказа — без следа и расчёта: их пишет `post_chat`. Метка вызова
+    (`CALL_ID_HEADER`) — одна на все попытки: провайдер видит повторы одного вызова."""
     # Повторы общие на все внешние сервисы: до них один обрыв связи
     # означал письмо, оставшееся шаблонным, или ответ, оставшийся
     # неразобранным, — и оба случая выглядели как «модель отказала».
-    refusal = _unusable_key(api_key, topic)
-    if refusal is not None:
-        return refusal
-
     try:
         response = await with_retries(
             lambda: http.post(
                 API_URL,
-                headers={"Authorization": f"Bearer {api_key}"},
+                headers={"Authorization": f"Bearer {api_key}", CALL_ID_HEADER: call_id},
                 json=tiered(payload),
             ),
             attempts=ATTEMPTS,
             topic=topic,
             retry_when=_passes,
+            retry_error=unpaid,
         )
     except httpx.HTTPError as exc:
-        refusal = _unreached(exc)
+        refusal = unreached(exc)
         if unsent(exc):
             logger.error("%s: %s", topic, refusal)  # noqa: TRY400 — в трассировке был бы ключ
         else:
-            logger.exception("%s: %s", topic, refusal)
+            logger.exception("%s: %s", topic, refusal, extra={"call_id": call_id})
         return refusal
 
     if response.status_code >= 400:
@@ -326,8 +297,8 @@ async def _chat(
         # отлаживается вслепую. Но сырое тело — это JSON, и в ноте оператору
         # оно обрывается на первой скобке; провайдер кладёт внятную фразу
         # в `error.message`, и она прямо говорит, что чинить.
-        detail = f"HTTP {response.status_code}: {_message_of(response)}"
-        marks = _marks_of(response)  # в журнал: по ним видно, чем провайдер назвал отказ
+        detail = f"HTTP {response.status_code}: {message_of(response)}"
+        marks = marks_of(response)  # в журнал: по ним видно, чем провайдер назвал отказ
         logger.error("%s: модель отказала (%s)", topic, detail, extra={"marks": sorted(marks)})
         broke = no_credits(response)
         return Refusal(
@@ -396,6 +367,50 @@ def token_count(value: object) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
 
 
+#: Потолок вывода, если вызов его не назвал (`worst_tokens`): худший случай — самый длинный
+#: ответ модели семейства. Все вызовы сервиса свой потолок называют; это запас на новый.
+UNCAPPED_OUTPUT_TOKENS = 128_000
+#: Служебные токены вызова сверх тела: разметка сообщений и начало ответа у провайдера.
+CALL_OVERHEAD_TOKENS = 64
+
+
+def worst_tokens(payload: dict[str, Any]) -> int:
+    """Цена вызова без счёта — худший случай в токенах (слово владельца 28.11.2026: верхняя
+    граница, а не догадка): ею пишется резерв до вызова (`post_chat`).
+
+    Ввод — байты тела, которое уходит в сеть (тот же сборщик, что у `http.post`): токен не короче
+    байта, а тело несёт весь ввод — сообщения, схему ответа, тариф — и сверху разметку JSON, которой
+    в счёте нет; плюс служебные токены вызова (`CALL_OVERHEAD_TOKENS`). Вывод — потолок вывода,
+    который назвал сам вызов (`max_completion_tokens`, у прочих моделей `max_tokens`; у модели с
+    рассуждением в него входит и рассуждение), на число вариантов ответа (`n`); не назвал —
+    `UNCAPPED_OUTPUT_TOKENS`. Ввод так завышается в 3–5 раз: оценка — граница сверху, а не прогноз
+    счёта. Граница держится, пока ввод идёт текстом: вложение ссылкой (картинка, файл, прежний
+    ответ) стоит больше своих байт — его в запросах сервиса нет, и тест-ловушка
+    (`test_model_lost_answer`) упадёт, когда оно появится."""
+    body = httpx.Request("POST", API_URL, json=tiered(payload)).content
+    cap = token_count(payload.get("max_completion_tokens")) or token_count(
+        payload.get("max_tokens")
+    )
+    choices = token_count(payload.get("n")) or 1
+    return len(body) + CALL_OVERHEAD_TOKENS + (cap or UNCAPPED_OUTPUT_TOKENS) * choices
+
+
+def deadline_sec(http: httpx.AsyncClient) -> float:
+    """Срок резерва (`llm_spend.Hold`): все попытки до конца своих сроков, паузы между ними
+    и запас (`HOLD_MARGIN_SEC`). Позже резерв закрыт уже не будет — процесс упал посреди вызова или
+    не записал расчёт, — и сторож переводит его в оценку. Срок попытки — сумма сроков клиента
+    (соединение, запись, чтение, пул); клиент без сроков — по четыре `LLM_TIMEOUT_S`."""
+    timeout = getattr(http, "timeout", None)
+    parts = (
+        (timeout.connect, timeout.write, timeout.read, timeout.pool)
+        if isinstance(timeout, httpx.Timeout)
+        else ()
+    )
+    attempt = sum(part for part in parts if part) or 4 * llm_cfg.TIMEOUT_S
+    pauses = (ATTEMPTS - 1) * (MAX_DELAY_SEC + 0.5)
+    return ATTEMPTS * attempt + pauses + HOLD_MARGIN_SEC
+
+
 # --- проверка модели до прогона -------------------------------------------------------------------
 
 #: Потолок вывода проверки. У модели с рассуждением он вмещает и рассуждение, и 64 не хватало:
@@ -405,16 +420,14 @@ def token_count(value: object) -> int:
 #: ответив «ok», а не по потолку, — платится то, что она потратила.
 PROBE_TOKENS_REASONING = 1024
 PROBE_TOKENS_PLAIN = 8
-#: Отказ «модель упёрлась в наш потолок вывода»: она отвечала — ключ принят, счёт жив (`probe`).
-#: Только эти слова: 400 «Unsupported parameter: 'max_tokens'» — запрос, который модель не приняла,
-#: и судья с тем же запросом не ответил бы тоже.
-OUTPUT_LIMIT_MARK = "output limit was reached"
 #: Усилие рассуждения проверки — нижнее из тех, что принимает любая модель с рассуждением: `minimal`
 #: знает только пятое семейство, и отказ 400 у другой закрыл бы запуск исправной модели.
 PROBE_EFFORT = "low"
 #: Срок попытки: проверку ждёт запрос экрана, а не задача (`LLM_TIMEOUT_S` — минуты).
 PROBE_TIMEOUT_S = 20.0
 PROBE_TOPIC = "проверка модели до прогона"
+#: Операция расхода проверки (`core/usage`): её счёт не пишется, а резерв — да (`post_chat`).
+PROBE_OPERATION = "model_probe"
 
 
 class ModelUnreadyError(RuntimeError):
@@ -443,31 +456,20 @@ async def probe(http: httpx.AsyncClient, *, api_key: str, model: str) -> Refusal
     повторами (один обрыв связи запуск не закрывает) и разбором отказов. `None` — модель ответила:
     любой ответ 200, пустой и обрезанный потолком тоже, и отказ «упёрлась в потолок вывода»
     (`OUTPUT_LIMIT_MARK`); `Refusal` — что не так."""
-    answer = await post_chat(http, api_key=api_key, payload=probe_payload(model), topic=PROBE_TOPIC)
+    answer = await post_chat(
+        http,
+        api_key=api_key,
+        payload=probe_payload(model),
+        topic=PROBE_TOPIC,
+        operation=PROBE_OPERATION,
+    )
     if isinstance(answer, Refusal):
-        if not _out_of_room(answer):
+        if not out_of_room(answer):
             return answer
         logger.info("%s: %s отвечала до потолка вывода — ключ и счёт живы", PROBE_TOPIC, model)
         return None
     logger.info("%s: %s ответила", PROBE_TOPIC, model, extra={"tokens": tokens_of(answer)})
     return None
-
-
-def _out_of_room(refusal: Refusal) -> bool:
-    """Модель отвечала, пока не кончился потолок вывода запроса (`OUTPUT_LIMIT_MARK`)."""
-    return refusal.status == 400 and OUTPUT_LIMIT_MARK in refusal.detail.lower()
-
-
-def words_of(refusal: Refusal) -> str:
-    """Почему прогон не начат — словами оператору: нет кредитов, ключ не принят (`KEY_STATUSES`,
-    ключ не собрать в заголовок) или модель не ответила — с причиной. 403 из-за страны запроса
-    (`REGION_MARK`) — не ключ: ключ годен, модель отсюда недоступна."""
-    if refusal.kind is RefusalKind.NO_CREDITS:
-        return NO_CREDITS_WORDS
-    key_refused = refusal.status in KEY_STATUSES and REGION_MARK not in refusal.marks
-    if refusal.kind is RefusalKind.LOCAL or key_refused:
-        return KEY_WORDS
-    return SILENT_WORDS.format(why=refusal.detail[:200])
 
 
 def probe_client() -> httpx.AsyncClient:

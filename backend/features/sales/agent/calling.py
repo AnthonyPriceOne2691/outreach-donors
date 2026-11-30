@@ -78,9 +78,16 @@ def payload(
 
 
 async def ask(
-    *, prompt: Path, user: str, model: str, topic: str, schema: dict[str, Any] | None = None
+    *,
+    prompt: Path,
+    user: str,
+    model: str,
+    topic: str,
+    operation: str,
+    schema: dict[str, Any] | None = None,
 ) -> Answer | Refusal:
     """Один вызов модели со строгим JSON в ответе. `Refusal` — не вышло, со словами.
+    `operation` — операция расхода (`agent/parts`): ей пишется резерв модели (`llm.post_chat`).
 
     Ключа нет — тоже `Refusal` («чинить»): его называет общий `post_chat`.
     """
@@ -102,6 +109,7 @@ async def ask(
             api_key=llm_cfg.API_KEY,
             payload=payload(model, prompt=prompt, user=hidden.text, schema=schema),
             topic=topic,
+            operation=operation,
         )
     if isinstance(body, Refusal):
         return body

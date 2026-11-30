@@ -190,16 +190,23 @@ class FlexPass:
         api_key: str,
         payload: dict[str, Any],
         topic: str,
+        operation: str,
         host: str = "",
     ) -> dict[str, Any] | Refusal:
         """Запрос экономного тарифа: `post_chat` и повторы 429 с паузой (`_served`); весь вызов —
-        не дольше `FLEX_TIMEOUT_S`. Не бросает: отказ — `Refusal` словами."""
+        не дольше `FLEX_TIMEOUT_S`. Не бросает: отказ — `Refusal` словами. `operation` — операция
+        расхода вызывающего: ей пишется резерв модели (`llm.post_chat`)."""
         if self.gave_up:
             return Refusal(RefusalKind.REFUSED, HELD, permanent=False)
         try:
             async with asyncio.timeout(FLEX_TIMEOUT_S):
                 answer = await _served(
-                    http, api_key=api_key, payload=payload, topic=topic, host=host
+                    http,
+                    api_key=api_key,
+                    payload=payload,
+                    topic=topic,
+                    operation=operation,
+                    host=host,
                 )
         except TimeoutError:
             logger.warning(
@@ -235,11 +242,19 @@ def served_otherwise(body: dict[str, Any], *, topic: str, host: str = "") -> boo
 
 
 async def _served(
-    http: httpx.AsyncClient, *, api_key: str, payload: dict[str, Any], topic: str, host: str
+    http: httpx.AsyncClient,
+    *,
+    api_key: str,
+    payload: dict[str, Any],
+    topic: str,
+    operation: str,
+    host: str,
 ) -> dict[str, Any] | Refusal:
     """Ответ модели — или отказ: «занят» после `FLEX_RETRIES` повторов словами `BUSY`, прочие —
     как их отдал `post_chat`."""
-    answer = await post_chat(http, api_key=api_key, payload=payload, topic=topic)
+    answer = await post_chat(
+        http, api_key=api_key, payload=payload, topic=topic, operation=operation
+    )
     for attempt in range(FLEX_RETRIES):
         if not busy(answer):
             return answer
@@ -253,7 +268,9 @@ async def _served(
             extra={"host": host, "status": answer.status},
         )
         await _sleep(pause)
-        answer = await post_chat(http, api_key=api_key, payload=payload, topic=topic)
+        answer = await post_chat(
+            http, api_key=api_key, payload=payload, topic=topic, operation=operation
+        )
     if not busy(answer):
         return answer
     words = BUSY.format(retries=FLEX_RETRIES, detail=answer.detail)

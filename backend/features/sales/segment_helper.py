@@ -247,6 +247,7 @@ class HelperClient(ModelClient):
             api_key=self._api_key,
             payload=build_payload(self._model, draft=draft, system=system),
             topic=TOPIC,
+            operation=OPERATION,
         )
         if isinstance(body, Refusal):
             logger.warning("%s: %s", TOPIC, body)
