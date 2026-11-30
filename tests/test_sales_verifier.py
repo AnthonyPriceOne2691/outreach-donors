@@ -305,7 +305,9 @@ async def test_a_paid_check_that_may_have_reached_hunter_is_not_repeated_blindly
     запрос и ни одной паузы."""
     handler, seen = _script(httpx.ReadTimeout("долго"), VALID)
 
-    with pytest.raises(ProviderError, match="ReadTimeout"):
+    with pytest.raises(
+        ProviderError, match=r"^ответ провайдера не пришёл, запрос мог дойти: ReadTimeout"
+    ):
         await _verify(handler)
 
     assert (len(seen), pauses) == (1, [])
