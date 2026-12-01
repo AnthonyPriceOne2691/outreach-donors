@@ -213,9 +213,10 @@ _SCAN = 20_000
 def looks_like_markup(text: str) -> bool:
     """Текстовая часть — на деле HTML или CSS: тегов или правил стилей не меньше `MARKUP_SIGNS`."""
     head = text[:_SCAN]
-    return (
-        len(_MARKUP.findall(head)) >= MARKUP_SIGNS or len(_CSS_RULE.findall(head)) >= MARKUP_SIGNS
-    )
+    if len(_MARKUP.findall(head)) >= MARKUP_SIGNS:
+        return True
+    # Без «{» правил стилей нет: длинная строка без скобок (base64 в тексте) не гоняет их поиск.
+    return "{" in head and len(_CSS_RULE.findall(head)) >= MARKUP_SIGNS
 
 
 def readable(text: str, *, limit: int = 1_000_000) -> str:
