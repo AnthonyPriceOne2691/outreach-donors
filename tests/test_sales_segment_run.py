@@ -52,6 +52,7 @@ from backend.features.serp.dataforseo import SerpError
 from backend.features.serp.protocol import SerpResult, SerpWatch
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from tests.conftest import HoldBook
 from tests.segment_facts_fakes import facts, is_scope
 from tests.segment_facts_fakes import reply as scope_reply
 from tests.test_sales_segment_judge import MODEL_KEY
@@ -333,7 +334,7 @@ async def test_the_whole_way_from_keywords_to_a_clean_lead(
 
 
 async def test_spending_is_written_serp_in_dollars_and_the_judge_in_tokens(
-    session: AsyncSession, web: Sites
+    session: AsyncSession, web: Sites, model_holds: HoldBook
 ) -> None:
     run = await make_run(session, await hypothesis(session))
 
@@ -352,7 +353,7 @@ async def test_spending_is_written_serp_in_dollars_and_the_judge_in_tokens(
     }
     assert found["sales_serp"][0] is UsageProvider.SERP
     assert found["sales_serp"][2] == Decimal("0.0037")
-    assert found["sales_segment_judge"][:2] == (UsageProvider.LLM, 2 * 613)
+    assert model_holds.spent("sales_segment_judge") == 2 * 613  # счёт пишет сам вызов модели
 
 
 async def test_the_serp_is_bought_once_and_a_second_pass_changes_nothing(

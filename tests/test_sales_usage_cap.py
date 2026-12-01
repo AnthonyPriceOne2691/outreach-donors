@@ -27,6 +27,7 @@ from backend.features.sales.replies import SalesReplies
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from tests import test_sales_send_world as w
+from tests.conftest import spent_row
 from tests.test_agent_drafting import reply
 from tests.test_parse_requeue import CountingExtractor
 from tests.test_replies_inbox import NOW, sent
@@ -51,10 +52,10 @@ async def _sales_cap_spent(monkeypatch: pytest.MonkeyPatch, session: AsyncSessio
     """Свой потолок продаж выбран, общий — нет: 61 + 40 + 500 из 83, общий 5437."""
     monkeypatch.setattr(llm_cfg, "DAILY_TOKEN_CAP", 5_437)
     monkeypatch.setattr(llm_cfg, "SALES_DAILY_TOKEN_CAP", 83)
-    usage.record(session, operation="sales_reply_kind", units=61)
-    usage.record(session, operation="sales_letter_rewrite", units=40)  # вместе 101 — выбран
-    usage.record(session, operation="sales_draft", units=500)  # агент продаж — в этом счёте
-    usage.record(session, operation="reply_parse", units=321)  # разбор доноров — не в нём
+    spent_row(session, operation="sales_reply_kind", units=61)
+    spent_row(session, operation="sales_letter_rewrite", units=40)  # вместе 101 — выбран
+    spent_row(session, operation="sales_draft", units=500)  # агент продаж — в этом счёте
+    spent_row(session, operation="reply_parse", units=321)  # разбор доноров — не в нём
 
 
 async def test_spent_sales_cap_refuses_the_reply_kind_in_words_without_the_model(
@@ -102,8 +103,8 @@ async def test_sales_cap_is_the_setting_or_a_share_of_the_general_one(
 ) -> None:
     monkeypatch.setattr(llm_cfg, "DAILY_TOKEN_CAP", general)
     monkeypatch.setattr(llm_cfg, "SALES_DAILY_TOKEN_CAP", own)
-    usage.record(session, operation="sales_letter_rewrite", units=spent)
-    usage.record(session, operation="reply_parse", units=97)
+    spent_row(session, operation="sales_letter_rewrite", units=spent)
+    spent_row(session, operation="reply_parse", units=97)
 
     if refused:
         with pytest.raises(LlmCapExceededError, match="дневной потолок вызовов модели продаж"):
@@ -122,7 +123,7 @@ async def test_the_queue_build_stops_in_words_of_the_sales_cap_and_spends_under_
     monkeypatch.setattr(llm_cfg, "SALES_DAILY_TOKEN_CAP", 53)  # 37 токенов на письмо
     for name in ("one", "two", "three"):
         await w.lead(session, world.hypothesis_id, f"{name}@{name}.example.test")
-    rewriter = w.CorridorRewriter()
+    rewriter = w.CorridorRewriter(session=session)  # счёт вызова — в журнале, как у post_chat
 
     report = await queue.build(session, rewriter, hypothesis_id=world.hypothesis_id, limit=10)
 

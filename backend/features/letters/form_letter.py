@@ -50,6 +50,7 @@ from backend.features.letters.chain import RECHECK_CAMPAIGN
 from backend.features.letters.rewrite import Personalization, RewriteClient
 from backend.features.letters.template import Template, for_stage, of_campaign
 from backend.features.letters.uniqueness import difference
+from backend.shared import llm_spend
 
 logger = logging.getLogger(__name__)
 
@@ -164,21 +165,20 @@ async def build(
     rendered = compose.render(
         known.template, compose.values_for(host=row.host, domain_id=row.domain_id)
     )
-    rewritten = await rewriter.rewrite(
-        rendered,
-        Personalization(
-            host=row.host,
-            country=known.country,
-            niche=known.niche,
-            about=known.about,
-            names=(outreach_cfg.SENDER_NAME,),
-        ),
-    )
+    with llm_spend.scope(stage=Stage.DONORS):  # счёт вызова пишет сам вызов — этапом доноров
+        rewritten = await rewriter.rewrite(
+            rendered,
+            Personalization(
+                host=row.host,
+                country=known.country,
+                niche=known.niche,
+                about=known.about,
+                names=(outreach_cfg.SENDER_NAME,),
+            ),
+        )
     chosen = selection.select(rendered, rewritten.zones, seed=row.domain_id)
     letter = compose.assemble(rendered, chosen.zones if chosen is not None else rewritten.zones)
     guards.assert_letter_clean(letter.subject, letter.body)
-    if rewritten.tokens_spent:
-        usage.record(session, operation=OPERATION, units=rewritten.tokens_spent, stage=Stage.DONORS)
     values: dict[str, Any] = {
         "subject": letter.subject,
         "body": letter.body,

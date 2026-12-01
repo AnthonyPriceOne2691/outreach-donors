@@ -58,6 +58,7 @@ from backend.features.sales.agent.replay import Case, Decision, Human, Outcome, 
 from scripts import sales_replay
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from tests.conftest import HoldBook
 from tests.test_sales_agent_brief import CALL, OFFER, world
 from tests.test_sales_agent_stage import sales_on
 from tests.test_sales_model import ROOT
@@ -82,6 +83,13 @@ LABELS = {
 }
 #: Новая версия хуже: вопрос после «спасибо» принимает за «спасибо» и молчит.
 WORSE = {**LABELS, "примеры работ": "ack"}
+
+
+@pytest.fixture(autouse=True)
+def bills_in_the_journal(model_holds: HoldBook, session: AsyncSession) -> None:
+    """Счета вызовов модели — и строками журнала теста, как их пишет учёт вызова на проде
+    (`post_chat`: резерв → факт); проверки расхода и потолка читают журнал."""
+    model_holds.into(session)
 
 
 def _last_letter(user: str) -> str:

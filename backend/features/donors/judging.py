@@ -52,6 +52,7 @@ from backend.features.donors.repository import JudgeRecord
 from backend.features.donors.site_index import index_homes
 from backend.features.runs.planning import SerpText
 from backend.features.serp.protocol import SerpProvider
+from backend.shared import llm_spend
 from backend.shared.llm import NO_CREDITS_WORDS
 
 logger = logging.getLogger(__name__)
@@ -181,6 +182,8 @@ class JudgePass:
     homes: dict[str, HomeSignals] = field(default_factory=dict)
     """Главные, которые судья открыл в этом проходе (или их образ из индекса): тот же
     текст читает тематика сайта (`topics/step.py`), второй раз за главной не ходят."""
+    capped: llm_spend.RefusedError | None = None
+    """Строгий потолок отказал вызову (`shared/llm_spend.py`): пачка сохраняется, прогон встаёт."""
 
 
 async def second_opinion(
@@ -477,6 +480,7 @@ async def judge_candidates(
     for host, outcome in zip(pending, outcomes, strict=True):
         if isinstance(outcome, BaseException):
             logger.warning("судья площадки упал на %s: %s", host, outcome)
+    capped = next((o for o in outcomes if isinstance(o, llm_spend.RefusedError)), None)
 
     if index is not None and summary.stopped is None:
         try:
@@ -489,4 +493,4 @@ async def judge_candidates(
     rejected |= cut
     if summary.stopped is not None:
         summary.unanswered_reason = summary.stopped  # что чинить — словами, а не кодом провайдера
-    return JudgePass(verdicts, summary, rejected, _opened(results))
+    return JudgePass(verdicts, summary, rejected, _opened(results), capped)

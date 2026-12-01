@@ -45,6 +45,7 @@ from backend.features.sales.verifier import (
 from backend.shared.net import retry
 from sqlalchemy import Connection, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
+from tests.conftest import spent_row
 
 ROOT = Path(__file__).resolve().parent.parent
 MIGRATION = ROOT / "backend/migrations/versions/2d9877260a6d_usage_provider_hunter.py"
@@ -452,7 +453,7 @@ def test_verifier_setting_defaults_to_fixture_and_is_read_from_the_environment(
 async def test_sales_verify_is_booked_to_its_own_provider(session: AsyncSession) -> None:
     assert usage.OPERATION_PROVIDERS["sales_verify"] is UsageProvider.HUNTER
 
-    usage.record(session, operation="sales_verify", units=3)
+    spent_row(session, operation="sales_verify", units=3)
     await session.flush()
 
     row = (await session.scalars(select(UsageRecordModel))).one()

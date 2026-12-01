@@ -13,18 +13,18 @@ from backend.api.settings import limit_panel
 from backend.config import llm as llm_cfg
 from backend.features.core import llm_caps
 from backend.features.core.domain import Stage
-from backend.features.core.usage import record
 from backend.features.crawl.judge_pass import JUDGE_OPERATION
 from backend.features.ops import limit_judge
 from sqlalchemy.ext.asyncio import AsyncSession
+from tests.conftest import spent_row
 
 
 async def test_the_row_names_the_cap_and_counts_the_judge_only(
     session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(llm_cfg, "ADVERTISER_JUDGE_DAILY_TOKEN_CAP", 2_000_000)
-    record(session, operation=JUDGE_OPERATION, units=3_300)
-    record(session, operation="site_topic", units=900)
+    spent_row(session, operation=JUDGE_OPERATION, units=3_300)
+    spent_row(session, operation="site_topic", units=900)
     await session.flush()
 
     [row] = await limit_judge.rows(session)

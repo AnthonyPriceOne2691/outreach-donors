@@ -17,7 +17,8 @@ from backend.features.core.domain import Permission
 from backend.features.core.models.access import UserModel
 from backend.features.sales import segment_helper as sh
 from httpx import AsyncClient
-from tests.conftest import bearer
+from sqlalchemy.ext.asyncio import AsyncSession
+from tests.conftest import HoldBook, bearer
 from tests.test_sales_segment_helper import (
     CONCRETE,
     DRAFTS,
@@ -38,6 +39,13 @@ SignIn = Callable[..., Awaitable[str]]
 HELPER = "/api/sales/segment/helper"
 SELLER = "seller@ours.example.test"
 OUTSIDER = "outsider@ours.example.test"
+
+
+@pytest.fixture(autouse=True)
+def bills_in_the_journal(model_holds: HoldBook, session: AsyncSession) -> None:
+    """Счета вызовов модели — и строками журнала теста, как их пишет учёт вызова на проде
+    (`post_chat`: резерв → факт); проверки расхода и потолка читают журнал."""
+    model_holds.into(session)
 
 
 @pytest.fixture(autouse=True)

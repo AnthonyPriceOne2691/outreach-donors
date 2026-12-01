@@ -14,7 +14,6 @@ from typing import Any
 import pytest
 from backend.config import llm as llm_cfg
 from backend.config import sales as sales_cfg
-from backend.features.core import usage
 from backend.features.core.domain import AuditAction, Stage
 from backend.features.core.models.access import AuditLogModel
 from backend.features.core.models.outreach import CampaignModel, ThreadModel
@@ -28,6 +27,7 @@ from rq.job import JobStatus
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from tests import test_sales_send_world as w
+from tests.conftest import spent_row
 from tests.test_sales_clean_api import _Job, _Jobs
 
 NOW = w.NOW
@@ -193,7 +193,7 @@ async def test_model_cap_reached_no_build_and_the_words_of_the_cap(
 ) -> None:
     await _ready(session, world.hypothesis_id, "jane@acme.example.test")
     monkeypatch.setattr(llm_cfg, "DAILY_TOKEN_CAP", 41)
-    usage.record(session, operation="sales_letter_rewrite", units=43)
+    spent_row(session, operation="sales_letter_rewrite", units=43)
     await session.flush()
 
     # Сегодня по часам базы: расход записан ею, а потолок считается с начала суток прохода.

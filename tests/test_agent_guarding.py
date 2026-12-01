@@ -18,12 +18,12 @@ from backend.features.agent import drafting
 from backend.features.agent import writer as agent_writer
 from backend.features.agent.stages import Guard, GuardInput, Verdict, VerdictKind
 from backend.features.agent.writer import Request, Written
-from backend.features.core import usage
-from backend.features.core.domain import DraftStatus, UsageProvider
+from backend.features.core.domain import DraftStatus
 from backend.features.core.models.ops import UsageRecordModel
 from backend.features.core.models.outreach import ReplyModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from tests.conftest import billed
 from tests.test_agent_drafting import agent_on, donors_with, reply, stored
 from tests.test_replies_inbox import sent
 
@@ -43,6 +43,7 @@ class Rewriting:
     async def write(self, request: Request) -> Written:
         self.seen.append(request)
         body = f"Draft {len(self.seen)}"
+        await billed("agent_draft", 40)  # счёт вызова — как у настоящего (`post_chat`)
         return Written(body=body, needs_human=self.needs_human, reason=None, tokens=40)
 
 
@@ -128,22 +129,19 @@ class TestLoop:
         assert checks == []
         assert (await stored(session, reply.id)).status is DraftStatus.ESCALATED
 
-    async def test_judge_spend_goes_under_its_operation(
+    async def test_the_loop_only_sums_the_tokens_of_its_calls(
         self, session: AsyncSession, reply: ReplyModel, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setitem(usage.OPERATION_PROVIDERS, "test_judge", UsageProvider.LLM)
+        """Счёт черновика и судьи пишет сам вызов модели (`shared/llm.post_chat`, 30.11.2026):
+        петля правки токены только складывает в итог, строк расхода она не пишет."""
         guard, _ = judge(Verdict(VerdictKind.ALLOW, tokens=11))
-        donors_with(monkeypatch, guard=guard, guard_operation="test_judge")
+        donors_with(monkeypatch, guard=guard)
         await agent_on(session)
 
         outcome = await drafting.draft_answer(session, Rewriting(), reply.id)
 
-        spent = await session.execute(
-            select(UsageRecordModel.operation, func.sum(UsageRecordModel.units)).group_by(
-                UsageRecordModel.operation
-            )
-        )
-        assert dict(spent.tuples().all()) == {"agent_draft": 40, "test_judge": 11}
+        spent = await session.scalar(select(func.count()).select_from(UsageRecordModel))
+        assert spent == 0
         assert outcome.tokens == 51
 
 

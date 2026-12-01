@@ -358,7 +358,10 @@ class SegmentClient(ModelClient):
         body = await self._post(payload, host)
         if isinstance(body, Refusal):
             logger.warning("%s: %s", TOPIC, body, extra={"host": host})
-            return Asked(failure=f"модель не ответила: {body}", no_credits=body.no_credits)
+            # Ответ потерян после возможной доставки: `post_chat` оставил резерв оценкой и несёт её
+            # в `tokens` — в отчёт прохода (без разбивки), иначе потолки плана её бы не видели.
+            failure = f"модель не ответила: {body}"
+            return Asked(failure=failure, tokens=body.tokens, no_credits=body.no_credits)
         tokens, spent = tokens_of(body), spent_of(body)
         content = content_of(body, topic=TOPIC)
         if finish_of(body) == "length":

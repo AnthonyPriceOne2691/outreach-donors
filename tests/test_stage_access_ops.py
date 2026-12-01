@@ -68,7 +68,7 @@ from backend.workers.agent_jobs import DRAFT_JOB, draft_job_id
 from httpx import AsyncClient
 from rq.job import Job, JobStatus
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.conftest import bearer
+from tests.conftest import bearer, spent_row
 from tests.test_sales_stage_bridge import FakeSalesMail
 from tests.test_sales_stage_mail import sender
 from tests.test_silence_watchdog import _letter as donor_letter
@@ -423,7 +423,7 @@ SPENT = {
 @pytest.fixture
 async def spent(session: AsyncSession) -> None:
     for operation, units in SPENT.items():
-        usage.record(session, operation=operation, units=units)
+        spent_row(session, operation=operation, units=units)
     await session.commit()
 
 

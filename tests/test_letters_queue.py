@@ -43,7 +43,7 @@ from backend.features.runs.repository import RunRepository
 from backend.features.runs.thresholds import defaults
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.conftest import make_donor, make_sender
+from tests.conftest import HoldBook, billed, make_donor, make_sender
 
 NOW = datetime(2026, 9, 21, 12, 0, tzinfo=UTC)
 
@@ -65,6 +65,7 @@ class FakeRewriter:
         self.about.append(getattr(about, "about", None))
         if not self.answer:
             return RewriteResult(notes=["модель недоступна или отказала — причина в логе"])
+        await billed("letter_rewrite", 120)  # счёт вызова — как у настоящего (`post_chat`)
         return RewriteResult(
             zones={"greeting": "Good afternoon to you,"},
             tokens_spent=120,
@@ -249,8 +250,10 @@ class TestBuildingTheQueue:
         assert "Good afternoon to you," in (letter.body or "")
 
     async def test_tokens_land_in_the_spending_table(
-        self, session: AsyncSession, filled_legal: None
+        self, session: AsyncSession, filled_legal: None, model_holds: HoldBook
     ) -> None:
+        """Строку пишет учёт в самом вызове (здесь — учёт теста в базу теста), сборка — нет."""
+        model_holds.into(session)
         await make_donor(session, "one.example.test", email="info@one.example.test")
 
         await _build(session)
@@ -605,7 +608,11 @@ class TestBuildSurvivesAFailure:
     """Упавшая сборка не теряет подготовленного: каждое письмо — чекпоинт."""
 
     async def test_prepared_letters_and_their_tokens_stay(
-        self, session: AsyncSession, filled_legal: None, monkeypatch: pytest.MonkeyPatch
+        self,
+        session: AsyncSession,
+        filled_legal: None,
+        monkeypatch: pytest.MonkeyPatch,
+        model_holds: HoldBook,
     ) -> None:
         await make_donor(session, "one.example.test", email="info@one.example.test", dr=50)
         await make_donor(session, "two.example.test", email="ads@two.example.test", dr=40)
@@ -632,12 +639,7 @@ class TestBuildSurvivesAFailure:
         letters = (await session.execute(select(MessageModel))).scalars().all()
         assert len(letters) == 1
         assert commits[-1] == 1, "первое письмо зафиксировано до падения, а не в конце"
-        spent = await session.scalar(
-            select(func.count(UsageRecordModel.id)).where(
-                UsageRecordModel.operation == "letter_rewrite"
-            )
-        )
-        assert spent == 1, "токены первого письма записаны"
+        assert model_holds.spent("letter_rewrite") == 120, "токены первого письма записаны"
 
         # Повтор задачи продолжает с того же места и не пишет второе письмо тому же.
         report = await _build(session)

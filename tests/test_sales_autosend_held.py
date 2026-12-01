@@ -20,7 +20,6 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from backend.config import llm as llm_cfg
 from backend.config import sales as sales_cfg
-from backend.features.core import usage
 from backend.features.core.domain import MessageStatus
 from backend.features.core.models.outreach import MessageModel
 from backend.features.ops.alarms import marked
@@ -39,6 +38,7 @@ from backend.features.sales.models import SalesLeadModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from tests import test_sales_send_world as w
+from tests.conftest import spent_row
 from tests.test_sales_autobuild import _AutoJobs
 from tests.test_sales_send import _seen, _transports
 
@@ -163,7 +163,7 @@ async def test_a_queue_of_held_letters_the_cap_keeps_unbuilt_is_the_autobuild_al
     await _letters(session, world, JANE, held=(JANE,))
     await w.lead(session, world.hypothesis_id, OLGA, verification_status="hunter:valid")
     monkeypatch.setattr(llm_cfg, "DAILY_TOKEN_CAP", 41)
-    usage.record(session, operation="sales_letter_rewrite", units=43)
+    spent_row(session, operation="sales_letter_rewrite", units=43)
     await session.flush()
 
     found = await autobuild.step(

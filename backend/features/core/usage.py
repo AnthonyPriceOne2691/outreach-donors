@@ -24,7 +24,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.config import llm as llm_cfg
 from backend.features.core import llm_caps
 from backend.features.core.domain import Stage, UsageProvider
-from backend.features.core.models.ops import UsageRecordModel
+from backend.features.core.models.ops import USAGE_FACT, UsageRecordModel
+from backend.shared import llm_spend
 from backend.shared.numbers import spaced
 
 logger = logging.getLogger(__name__)
@@ -101,9 +102,9 @@ OPERATION_PROVIDERS = {
     # Судья рекламодателей (`crawl/judge_pass.py`): факты о спорной ссылке, единица — токен обоих
     # вопросов случая. Без приставки — часть «Аутрич» потолка модели.
     "advertiser_judge": UsageProvider.LLM,
-    # Проверка модели до прогона (`llm.probe`): крошечный вызов, счёт которого не пишется, —
-    # операция нужна резерву (`shared/llm_spend.py`, 28.11.2026): потерянный ответ проверки —
-    # оценка. Без приставки — часть «Аутрич».
+    # Проверка модели до прогона (`llm.probe`): крошечный вызов; резерв, счёт и оценку
+    # потерянного ответа пишет сам вызов (`shared/llm_spend.py`, 28.11 и 30.11.2026). Без
+    # приставки — часть «Аутрич».
     "model_probe": UsageProvider.LLM,
 }
 
@@ -152,6 +153,50 @@ class UnknownOperationError(ValueError):
     нельзя: провайдер мог быть другой, и счёт разойдётся."""
 
 
+class ModelRowOutsideCallError(UnknownOperationError):
+    """Токены модели мимо учёта в вызове (`model_row`): счёт вызова уже записан, и вторая строка
+    удвоила бы расход. В тестах — ошибка (сторож `tests/conftest.py`), на проде — строка журнала."""
+
+
+def _outside_the_call(operation: str, units: int | None) -> None:
+    """Место, которое пишет токены модели само: на проде строка мимо учёта не пишется — счёт
+    вызова уже записан (`shared/llm.post_chat`), — а журнал называет операцию; тест падает."""
+    logger.error(
+        "токены модели «%s» пишет учёт в самом вызове — строка мимо него не записана",
+        operation,
+        extra={"operation": operation, "tokens": units},
+    )
+
+
+def _provider(operation: str) -> UsageProvider:
+    provider = OPERATION_PROVIDERS.get(operation)
+    if provider is None:
+        raise UnknownOperationError(
+            f"Операция «{operation}» не числится за провайдером. Добавьте её "
+            f"в OPERATION_PROVIDERS — иначе расход уйдёт не в тот счёт."
+        )
+    return provider
+
+
+def model_row(
+    session: AsyncSession,
+    *,
+    operation: str,
+    tokens: int,
+    run_id: int | None = None,
+    stage: Stage | str | None = None,
+    state: str = USAGE_FACT,
+) -> UsageRecordModel:
+    """Строка расхода модели — только учёту вызова (`usage_holds.LEDGER`: резерв, счёт, оценка) и
+    посеву тестов потолков. Место вызова токены само не пишет (`record`): их пишет вызов."""
+    if _provider(operation) is not UsageProvider.LLM:
+        raise UnknownOperationError(f"Операция «{operation}» — не операция модели.")
+    entry = _entry(operation, units=tokens, amount_usd=None, run_id=run_id, stage=stage)
+    entry.state = state
+    session.add(entry)
+    return entry
+
+
 def record(
     session: AsyncSession,
     *,
@@ -161,8 +206,9 @@ def record(
     run_id: int | None = None,
     stage: Stage | None = None,
 ) -> UsageRecordModel:
-    """Записать строку расхода — счёт провайдера (`UsageRecordModel.state`). Резерв вызова модели
-    и оценку пишет учёт резервов (`LEDGER`); потолки считают все строки наравне.
+    """Записать строку расхода — счёт провайдера (`UsageRecordModel.state`). Токены модели сюда
+    не пишутся (30.11.2026): их счёт, резерв и оценку пишет учёт в самом вызове (`model_row`), и
+    строка отсюда удвоила бы расход — она не пишется (`ModelRowOutsideCallError`).
 
     Пишется даже при неизвестном расходе — с нулём и пометкой в операции:
     сам факт запроса важнее его цены, а пропуск строки скрыл бы, что
@@ -177,29 +223,37 @@ def record(
     `stage` — этап траты. Не назван — этап операции (`OPERATION_STAGES`), если он у неё
     один; иначе строка без этапа.
     """
-    provider = OPERATION_PROVIDERS.get(operation)
-    if provider is None:
-        raise UnknownOperationError(
-            f"Операция «{operation}» не числится за провайдером. Добавьте её "
-            f"в OPERATION_PROVIDERS — иначе расход уйдёт не в тот счёт."
-        )
-
-    entry = UsageRecordModel(
-        system=SYSTEM,
-        provider=provider,
-        run_id=run_id,
-        operation=operation,
-        units=units,
-        amount_usd=None if amount_usd is None else Decimal(str(amount_usd)),
-        stage=stage if stage is not None else OPERATION_STAGES.get(operation),
-    )
+    entry = _entry(operation, units=units, amount_usd=amount_usd, run_id=run_id, stage=stage)
+    if entry.provider is UsageProvider.LLM:
+        _outside_the_call(operation, units)
+        return entry
     session.add(entry)
     return entry
 
 
-class LlmCapExceededError(RuntimeError):
+def _entry(
+    operation: str,
+    *,
+    units: int | None,
+    amount_usd: Decimal | float | None,
+    run_id: int | None,
+    stage: Stage | str | None,
+) -> UsageRecordModel:
+    return UsageRecordModel(
+        system=SYSTEM,
+        provider=_provider(operation),
+        run_id=run_id,
+        operation=operation,
+        units=units,
+        amount_usd=None if amount_usd is None else Decimal(str(amount_usd)),
+        stage=Stage(stage) if stage is not None else OPERATION_STAGES.get(operation),
+    )
+
+
+class LlmCapExceededError(llm_spend.RefusedError):
     """Потолок расхода на модель достигнут. Останавливает, как `CapExceededError`
-    у Ahrefs: не тратить дальше, сказать словами, сколько и из чего."""
+    у Ahrefs: не тратить дальше, сказать словами, сколько и из чего. Тот же отказ — у строгого
+    потолка резерва в самом вызове (`usage_holds.py`): худший случай вызова не помещается."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -302,12 +356,10 @@ async def ensure_llm_within_cap(
 ) -> None:
     """Проверить потолки расхода на модель ДО вызова. Бросает `LlmCapExceededError`.
 
-    Два потолка из настроек, оба в токенах, 0 — потолка нет: за календарный
-    день UTC по всем операциям модели и за прогон (только когда прогон есть).
-    Считается по журналу расхода, то есть по уже записанным вызовам: вызов,
-    начатый до записи предыдущего, проходит — перебор до одного вызова на
-    поток (у судьи в прогоне — до числа параллельных). Это цена простоты;
-    потолок держит порядок трат, а не каждый токен.
+    Два потолка из настроек, оба в токенах, 0 — потолка нет: за календарный день UTC по всем
+    операциям модели и за прогон (только когда прогон есть). Это ранний выход до работы, а
+    строго потолок держит резерв в самом вызове (`usage_holds.py`, 30.11.2026): худший случай
+    вызова вместе с потраченным — под замком части.
 
     `own` — ещё и свой дневной потолок части операций (черновики агента): тот же
     день и тот же журнал, только по своим операциям; общий проверяется всё равно.

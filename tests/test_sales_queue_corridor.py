@@ -247,18 +247,18 @@ async def test_one_attempt_setting_means_one_call_and_no_hint(
     assert report.letters[0].reason == f"{OFF} 1 попытки: 40% — ждёт следующей сборки"
 
 
-async def test_spend_cap_between_calls_stops_the_build_and_the_spend_is_one_row(
+async def test_spend_cap_between_calls_stops_the_build_and_each_call_is_its_own_row(
     session: AsyncSession, world: w.World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Потолок модели — до каждого следующего вызова, как до каждого письма: выбран посреди
-    попыток — сборка встаёт словами потолка, следующий лид модели не стоит. Расход письма —
-    одной строкой на все его вызовы, и потолок её видит."""
+    попыток — сборка встаёт словами потолка, следующий лид модели не стоит. Расход — строкой на
+    вызов (её пишет сам вызов модели, `post_chat`), и потолок её видит."""
     monkeypatch.setattr(llm_cfg, "DAILY_TOKEN_CAP", 53)  # выдуманный: 37 + 37 его переходят
     monkeypatch.setattr(llm_cfg, "SALES_DAILY_TOKEN_CAP", 0)  # свой потолок продаж — не здесь
     await _first_step(session, world, SINGLE)
     jane = await w.lead(session, world.hypothesis_id, JANE)
     await w.lead(session, world.hypothesis_id, OLGA, name="Olga Example")
-    model = w.ZoneRewriter({"intro": 1})
+    model = w.ZoneRewriter({"intro": 1}, session=session)
 
     report = await _build(session, world, model)
 
@@ -272,22 +272,22 @@ async def test_spend_cap_between_calls_stops_the_build_and_the_spend_is_one_row(
         f"{OFF} 2 попыток: 40%, 40% — ждёт следующей сборки",
     )
     await session.rollback()  # записанное сборкой — из базы, а не из памяти сессии
-    assert await _spent(session) == [2 * TOKENS]
+    assert await _spent(session) == [TOKENS, TOKENS]
 
 
-async def test_spend_of_every_call_of_a_letter_is_one_row_and_in_the_report(
+async def test_spend_of_every_call_of_a_letter_is_its_own_row_and_in_the_report(
     session: AsyncSession, world: w.World
 ) -> None:
     await _first_step(session, world, FOUR)
     await w.lead(session, world.hypothesis_id, JANE)
     await w.lead(session, world.hypothesis_id, OLGA, name="Olga Example")
-    model = w.ZoneRewriter({"greeting": 1}, {"intro": 1})  # Джейн — два вызова, Ольга — один
+    model = w.ZoneRewriter({"greeting": 1}, {"intro": 1}, session=session)  # Джейн — 2, Ольга — 1
 
     report = await _build(session, world, model)
 
     assert [line.attempts for line in report.letters] == [2, 1]
     assert report.tokens_spent == 3 * TOKENS
-    assert await _spent(session) == [2 * TOKENS, TOKENS]
+    assert await _spent(session) == [TOKENS, TOKENS, TOKENS]  # строка на вызов
 
 
 # --- те же проверки по выбранному тексту ------------------------------------------------------

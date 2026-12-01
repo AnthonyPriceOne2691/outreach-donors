@@ -42,6 +42,7 @@ from backend.features.agent.stages import (
 from backend.features.agent.writer import Request, Written
 from backend.features.core import llm_caps, usage
 from backend.features.core.domain import Stage
+from backend.shared import llm_spend
 
 logger = logging.getLogger(__name__)
 
@@ -75,8 +76,9 @@ async def compose(
     current = request
     for attempt in range(max(stage.max_rewrites, 0) + 1):
         await within_caps(session, stage)
-        written = await writer.write(current)
-        tokens += _spent(session, stage.usage_operation, written.tokens, request.stage)
+        with llm_spend.scope(stage=request.stage):  # счёт вызова пишет сам вызов этапом переписки
+            written = await writer.write(current)
+        tokens += written.tokens
         held = written.needs_human or not written.body.strip()
         if held or stage.guard is None:
             return Composed(written.body, held, written.reason, tokens, attempts)
@@ -88,9 +90,9 @@ async def compose(
             settings=request.settings,
             attempt=attempt,
         )
-        verdict = await judged(stage, check)
-        operation = stage.guard_operation or stage.usage_operation
-        tokens += _spent(session, operation, verdict.tokens, request.stage)
+        with llm_spend.scope(stage=request.stage):
+            verdict = await judged(stage, check)
+        tokens += verdict.tokens
         attempts.append(
             {"attempt": attempt, "verdict": verdict.kind.value, "reasons": list(verdict.reasons)}
         )
@@ -258,10 +260,3 @@ async def judged(stage: AgentStage, check: GuardInput) -> Verdict:
 
 def _said(verdict: Verdict) -> str:
     return "судья: " + "; ".join(verdict.reasons or ("без причины",))
-
-
-def _spent(session: AsyncSession, operation: str, tokens: int, stage: Stage) -> int:
-    """Токены вызова — в журнал этапом переписки: черновик рекламодателю — расход Этапа 2."""
-    if tokens:
-        usage.record(session, operation=operation, units=tokens, stage=stage)
-    return tokens

@@ -20,7 +20,7 @@ from backend.features.letters.building import BuildReport, BuildRequest, QueueBu
 from backend.features.letters.rewrite import RewriteResult
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.conftest import make_donor
+from tests.conftest import HoldBook, billed, make_donor
 
 #: По убыванию DR — так их отдаёт отбор.
 HOSTS = ("a.example.test", "b.example.test", "c.example.test", "d.example.test", "e.example.test")
@@ -48,6 +48,7 @@ class SlowRewriter:
             self.in_flight -= 1
         if host == self.fail:
             raise RuntimeError(f"модель легла на {host}")
+        await billed("letter_rewrite", TOKENS)  # счёт вызова — как у настоящего (`post_chat`)
         return RewriteResult(zones={"greeting": "Good afternoon to you,"}, tokens_spent=TOKENS)
 
 
@@ -117,10 +118,12 @@ class TestPacks:
         assert sorted(await _queued(session)) == sorted(HOSTS)
 
     async def test_cap_stops_the_next_pack_not_the_one_in_flight(
-        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch, model_holds: HoldBook
     ) -> None:
         """Потолок проверяется перед пачкой: начатая доходит до очереди (её вызовы
-        уже в пути), следующая не начинается — перебор не больше пачки."""
+        уже в пути), следующая не начинается — перебор не больше пачки. Счета вызовов пишет сам
+        вызов — здесь учёт теста строками в базу."""
+        model_holds.into(session)
         monkeypatch.setattr(outreach_cfg, "BUILD_CONCURRENCY", 2)
         monkeypatch.setattr(llm_cfg, "DAILY_TOKEN_CAP", TOKENS)
         monkeypatch.setattr(llm_cfg, "RUN_TOKEN_CAP", 0)

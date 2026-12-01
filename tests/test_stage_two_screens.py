@@ -74,7 +74,7 @@ from httpx import AsyncClient
 from rq.job import Job, JobStatus
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.conftest import bearer, make_donor
+from tests.conftest import bearer, make_donor, spent_row
 from tests.stage2_rows import promoted
 from tests.test_sales_stage_mail import sender
 from tests.test_stage_access_ops import providers_quiet
@@ -494,7 +494,7 @@ async def spent(session: AsyncSession) -> None:
     usage.record(session, operation="serp", units=500)
     usage.record(session, operation="batch_metrics", units=1000, stage=Stage.DONORS)
     usage.record(session, operation="batch_metrics", units=300, stage=Stage.ADVERTISERS)
-    usage.record(session, operation="letter_rewrite", units=70, stage=Stage.ADVERTISERS)
+    spent_row(session, operation="letter_rewrite", units=70, stage=Stage.ADVERTISERS)
     usage.record(session, operation="crawl_proxy", units=2_000_000, amount_usd=1.5)
     usage.record(session, operation="crawl_render", units=20, amount_usd=0.5)
     usage.record(session, operation="letter_send", units=3)

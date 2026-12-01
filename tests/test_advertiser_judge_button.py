@@ -20,7 +20,6 @@ from backend.config import llm as llm_cfg
 from backend.features.core.domain import AuditAction, UserRole, Verdict
 from backend.features.core.models.access import AuditLogModel, UserModel
 from backend.features.core.models.advertiser import AdvertiserJudgementModel, CandidateModel
-from backend.features.core.usage import record
 from backend.features.crawl import judge_estimate, judge_pass
 from backend.features.crawl.judge_pass import (
     JUDGE_OPERATION,
@@ -46,7 +45,7 @@ from httpx import AsyncClient
 from rq.job import JobStatus
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from tests.conftest import bearer
+from tests.conftest import bearer, spent_row
 from tests.test_advertiser_judge import Model, client_of, facts_answer
 from tests.test_advertiser_judge_pass import DONOR, Site, _candidates, _pending
 from tests.test_letters_one_job import _Jobs
@@ -146,7 +145,7 @@ async def test_the_estimate_says_how_many_the_daily_cap_will_reach(
     monkeypatch.setattr(llm_cfg, "ADVERTISER_JUDGE_DAILY_TOKEN_CAP", 10_000)
     await _judged(session, "done.example")
     await _candidates(session, *_pending(*(f"shop{n}.example" for n in range(5))))
-    record(session, operation=JUDGE_OPERATION, units=2_000)
+    spent_row(session, operation=JUDGE_OPERATION, units=2_000)
     await session.flush()
 
     found = await judge_estimate.estimate(session)
@@ -161,7 +160,7 @@ async def test_a_spent_cap_refuses_in_words_before_the_button(
 ) -> None:
     monkeypatch.setattr(llm_cfg, "ADVERTISER_JUDGE_DAILY_TOKEN_CAP", 100)
     await _candidates(session, *_pending("new1.example"))
-    record(session, operation=JUDGE_OPERATION, units=150)
+    spent_row(session, operation=JUDGE_OPERATION, units=150)
     await session.flush()
 
     found = await judge_estimate.estimate(session)
@@ -261,7 +260,7 @@ async def test_nothing_to_judge_and_a_spent_cap_set_no_job(
 
     monkeypatch.setattr(llm_cfg, "ADVERTISER_JUDGE_DAILY_TOKEN_CAP", 100)
     await _candidates(session, *_pending("new1.example"))
-    record(session, operation=JUDGE_OPERATION, units=150)
+    spent_row(session, operation=JUDGE_OPERATION, units=150)
     await session.commit()
     capped = await client.post(URL, json={"cases": 1}, headers=operator)
     assert capped.status_code == 409

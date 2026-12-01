@@ -19,9 +19,7 @@ from typing import Any
 import httpx
 import pytest
 from backend.config.judge import JudgeMode
-from backend.features.core.domain import UsageProvider
 from backend.features.core.models.domain import DomainModel
-from backend.features.core.models.ops import UsageRecordModel
 from backend.features.sales import segment_rejudge as sr
 from backend.features.sales.models import SalesHypothesisModel
 from backend.features.sales.segment_judge import SegmentClient, Spent, spent_of
@@ -36,8 +34,8 @@ from backend.features.sales.segment_run import RunDeps, execute
 from backend.features.sales.segment_window import SPLIT_TOKENS
 from backend.features.sales.verifier import FixtureVerifier
 from backend.features.serp.protocol import SerpResult
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from tests.conftest import HoldBook
 from tests.segment_facts_fakes import SCOPE_BODY, facts, is_scope, reply
 from tests.test_sales_segment_judge import MODEL_KEY
 from tests.test_sales_segment_rejudge import asked, report, site
@@ -195,7 +193,9 @@ def test_the_usage_of_an_answer_splits_into_input_output_and_reasoning(
 # --- проход судьи -----------------------------------------------------------------------------------
 
 
-async def test_a_pass_counts_the_tokens_in_total_and_split(session: AsyncSession) -> None:
+async def test_a_pass_counts_the_tokens_in_total_and_split(
+    session: AsyncSession, model_holds: HoldBook
+) -> None:
     """Ввод, вывод и рассуждение — суммой по вызовам; строка расхода — прежняя, итогом."""
     run = await make_run(session, await hypothesis(session))
     await waiting(session, run, SHOP, NEWS)
@@ -204,13 +204,7 @@ async def test_a_pass_counts_the_tokens_in_total_and_split(session: AsyncSession
     found = await judged(session, run, model)
 
     assert split_of(found) == (2700, 2150, 550, 0, 320)
-    lines = await session.scalars(
-        select(UsageRecordModel.units).where(
-            UsageRecordModel.operation == "sales_segment_judge",
-            UsageRecordModel.provider == UsageProvider.LLM,
-        )
-    )
-    assert list(lines.all()) == [2700]
+    assert model_holds.spent("sales_segment_judge") == 2700  # счета вызовов — тот же итог
 
 
 async def test_tokens_of_a_provider_without_the_split_are_unsplit_and_not_zero(

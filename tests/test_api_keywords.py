@@ -26,7 +26,7 @@ from fastapi import FastAPI
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.conftest import bearer
+from tests.conftest import HoldBook, bearer, billed
 
 MakeUser = Callable[..., Awaitable[UserModel]]
 SignIn = Callable[..., Awaitable[str]]
@@ -100,6 +100,7 @@ def model(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         async def build(self, **kwargs: Any) -> Pool:
             seen.update(kwargs)
             if seen.get("raise") is not None:
+                await billed("keywords", seen["client"].tokens_spent)  # вызовы, что ответили
                 raise seen["raise"]
             return _pool(["best betting sites south africa", "top bookmakers sa"])
 
@@ -204,20 +205,23 @@ class TestRefusals:
         admin_token: str,
         model: dict[str, Any],
         session: AsyncSession,
+        model_holds: HoldBook,
     ) -> None:
         """Аудит 10.10.2026, №11: модель ответила на часть вызовов и отказала на остальных —
         502, а потраченные токены в журнал не попадали: расход на модель выглядел меньше
-        настоящего, и дневной потолок расхода их не видел."""
+        настоящего, и дневной потолок расхода их не видел. С 30.11.2026 их счёт пишет сам вызов
+        модели, а маршрут строки не добавляет: иначе расход удвоился бы."""
         model["client"].tokens_spent = 777
         model["raise"] = LlmError("пул ключей пуст: модель отказала 3 раз(а)")
 
         response = await client.post("/api/keywords", json=POOL_BODY, headers=bearer(admin_token))
 
         assert response.status_code == 502
+        assert model_holds.spent("keywords") == 777
         spent = await session.scalars(
             select(UsageRecordModel.units).where(UsageRecordModel.operation == "keywords")
         )
-        assert list(spent) == [777]
+        assert list(spent) == []
 
     async def test_unknown_market_refuses_instead_of_english(
         self, client: AsyncClient, admin_token: str

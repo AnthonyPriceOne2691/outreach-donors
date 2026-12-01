@@ -197,8 +197,6 @@ class RunLedger(Protocol):
 
     async def ensure_llm_within_cap(self, *, run_id: int | None) -> None: ...
 
-    async def record_tokens(self, *, run_id: int | None, operation: str, tokens: int) -> object: ...
-
     async def session_commit(self) -> None: ...
 
 
@@ -261,13 +259,10 @@ class TopicStep:
         return texts
 
     async def _write(self, host: str, verdict: TopicVerdict) -> None:
-        """Ответ — тема на домен и строка журнала, короткой фиксацией; потом — в счёт."""
+        """Ответ — тема на домен, короткой фиксацией; потом — в итог. Токены записал сам вызов
+        модели (`shared/llm.post_chat`) с прогоном области вызова (`runs/pipeline.execute_run`)."""
         if not verdict.unanswered:
             await self._store.save({host: record_of(verdict)})
-        if verdict.tokens:
-            await self._ledger.record_tokens(
-                run_id=self._run_id, operation=TOPIC_OPERATION, tokens=verdict.tokens
-            )
         await self._ledger.session_commit()
         self.summary.record(verdict)
         if verdict.no_credits:

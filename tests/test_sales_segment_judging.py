@@ -14,9 +14,9 @@ import httpx
 import pytest
 from backend.config import sales as sales_cfg
 from backend.config.judge import JudgeMode
-from backend.features.core.domain import Stage, SuppressionReason, UsageProvider
+from backend.features.core.domain import Stage, SuppressionReason
 from backend.features.core.models.domain import DomainModel
-from backend.features.core.models.ops import SuppressionModel, UsageRecordModel
+from backend.features.core.models.ops import SuppressionModel
 from backend.features.sales import segment_judging, segment_window
 from backend.features.sales.models import SalesStoplistModel
 from backend.features.sales.segment_facts import SiteFacts
@@ -37,6 +37,7 @@ from backend.features.sales.segment_models import (
 from backend.features.sales.segment_window import Ask, Judged, Site
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from tests.conftest import HoldBook
 from tests.segment_facts_fakes import facts
 from tests.test_sales_segment_judge import MODEL_KEY
 from tests.test_sales_segment_run import (
@@ -221,8 +222,8 @@ async def test_a_switched_off_judge_does_not_let_a_cached_verdict_decide(
     assert (shop.lane, shop.reason) == (Lane.REVIEW, JUDGE_OFF)
 
 
-async def test_each_batch_writes_its_own_spending_line(
-    session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+async def test_each_call_writes_its_own_bill(
+    session: AsyncSession, monkeypatch: pytest.MonkeyPatch, model_holds: HoldBook
 ) -> None:
     monkeypatch.setattr(segment_window, "BATCH", 2)
     owner = await hypothesis(session)
@@ -240,17 +241,9 @@ async def test_each_batch_writes_its_own_spending_line(
         home=None,
     )
 
-    lines = (
-        await session.scalars(
-            select(UsageRecordModel.units)
-            .where(
-                UsageRecordModel.operation == "sales_segment_judge",
-                UsageRecordModel.provider == UsageProvider.LLM,
-            )
-            .order_by(UsageRecordModel.id)
-        )
-    ).all()
-    assert list(lines) == [2 * 401, 401]
+    # Счёт пишет сам вызов модели (`post_chat`, 30.11.2026): строка на вызов, а не на чекпоинт окна.
+    bills = [n for name, n, *_ in model_holds.facts() if name == "sales_segment_judge" and n]
+    assert bills == [401, 401, 401]
     assert tally.tokens == 3 * 401
 
 

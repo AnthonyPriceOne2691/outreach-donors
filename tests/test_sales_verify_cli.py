@@ -21,7 +21,6 @@ from backend.cli.sales_verify import NOT_LIVE, SAID, run_verify_email
 from backend.config import contacts as contacts_cfg
 from backend.config import sales as sales_cfg
 from backend.config.startup_checks import ConfigError
-from backend.features.core import usage
 from backend.features.core.domain import Stage, UsageProvider
 from backend.features.core.models.domain import DomainModel
 from backend.features.core.models.ops import UsageRecordModel
@@ -34,6 +33,7 @@ from backend.features.sales.models import (
 from backend.features.sales.verifier import DELIVERABLE_BY_STATUS, TOO_OFTEN
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from tests.conftest import spent_row
 
 EMAIL = "ivan@acme.example.test"
 KEY = "k-test"
@@ -282,7 +282,7 @@ async def test_month_cap_not_set_or_spent_stops_the_check_before_hunter(
     (повтор без человека не поможет), строки расхода нет."""
     monkeypatch.setattr(sales_cfg, "VERIFIER_MONTH_CAP", cap)
     if spent:
-        usage.record(session, operation="sales_verify", units=spent)
+        spent_row(session, operation="sales_verify", units=spent)
         await session.flush()
     handler, seen = _answer(200, {"data": {"status": "valid", "score": 97}})
 

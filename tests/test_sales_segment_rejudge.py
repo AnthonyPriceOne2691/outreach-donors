@@ -20,9 +20,7 @@ from backend.config import sales as sales_cfg
 from backend.config import storage
 from backend.config.judge import JudgeMode
 from backend.features.core import llm_caps, usage
-from backend.features.core.domain import UsageProvider
 from backend.features.core.models.domain import DomainModel
-from backend.features.core.models.ops import UsageRecordModel
 from backend.features.sales import segment_rejudge as sr
 from backend.features.sales import segment_rejudge_estimate as se
 from backend.features.sales import segment_window
@@ -56,7 +54,7 @@ from backend.features.sales.segment_rejudge_report import (
 )
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.conftest import TEST_DSN
+from tests.conftest import TEST_DSN, HoldBook
 from tests.segment_facts_fakes import facts
 from tests.test_sales_segment_judge import MODEL_KEY
 from tests.test_sales_segment_run import SEGMENT, Model, hypothesis, make_run
@@ -380,22 +378,14 @@ async def test_the_stoplist_still_cuts_before_the_model(
 
 
 async def test_the_spending_is_a_line_of_the_segment_judge(
-    session: AsyncSession, run: SalesSegmentRunModel
+    session: AsyncSession, run: SalesSegmentRunModel, model_holds: HoldBook
 ) -> None:
     await site(session, run, SHOP, lane=Lane.ACCEPT)
     await asked(session, run)
 
     await sr.rejudge(session, run.id, deps(Model({SHOP: YES}, tokens=733)))
 
-    lines = (
-        await session.scalars(
-            select(UsageRecordModel.units).where(
-                UsageRecordModel.operation == "sales_segment_judge",
-                UsageRecordModel.provider == UsageProvider.LLM,
-            )
-        )
-    ).all()
-    assert list(lines) == [733]
+    assert model_holds.spent("sales_segment_judge") == 733
 
 
 async def test_the_model_cap_stops_the_rejudge_in_words_and_keeps_what_is_done(

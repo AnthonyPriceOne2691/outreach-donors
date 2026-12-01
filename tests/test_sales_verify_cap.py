@@ -17,13 +17,13 @@ from datetime import UTC, datetime
 import pytest
 from backend.config import sales as sales_cfg
 from backend.features.contacts.provider import ProviderError
-from backend.features.core import usage
 from backend.features.core.hunter_cap import OUTREACH_VERIFY_OPERATION, VERIFY_OPERATION
 from backend.features.core.models.ops import HunterCapModel
 from backend.features.sales import cleaning, verify_cap
 from backend.features.sales.models import LeadStatus, RejectionReason, SalesHypothesisModel
 from backend.features.sales.verifier import Verdict
 from sqlalchemy.ext.asyncio import AsyncSession
+from tests.conftest import spent_row
 from tests.test_sales_cleaning import (
     IVAN,
     NOW,
@@ -68,7 +68,7 @@ async def _spent(
 ) -> None:
     """Проверки, уже записанные в журнал расхода: в этом месяце или в названный день —
     очистки продаж или, названной операцией, проверки перед первым письмом."""
-    row = usage.record(world.session, operation=operation, units=units)
+    row = spent_row(world.session, operation=operation, units=units)
     if at is not None:
         row.created_at = at
     await world.session.flush()

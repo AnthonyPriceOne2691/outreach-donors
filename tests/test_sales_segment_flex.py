@@ -25,7 +25,6 @@ from typing import Any
 import httpx
 import pytest
 from backend.config import llm as llm_cfg
-from backend.features.core.models.ops import UsageRecordModel
 from backend.features.sales import segment_client, segment_facts, segment_jobs, segment_tier
 from backend.features.sales import segment_judge as sj
 from backend.features.sales.segment_models import Lane
@@ -36,8 +35,8 @@ from backend.features.sales.segment_tier import JudgeTier, UnknownTierError
 from backend.features.sales.verifier import FixtureVerifier
 from backend.features.serp.protocol import SerpResult
 from backend.shared import llm
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from tests.conftest import HoldBook
 from tests.segment_facts_fakes import decide_any, facts, is_scope, reply
 from tests.test_model_no_credits import NO_CREDITS_BODY
 from tests.test_sales_segment_jobs import _quiet
@@ -502,7 +501,7 @@ def test_the_judge_of_an_economy_run_costs_the_flex_share_and_the_rejudge_the_li
 
 
 async def test_an_economy_run_pays_the_same_tokens_at_the_flex_price(
-    session: AsyncSession, pauses: list[float]
+    session: AsyncSession, pauses: list[float], model_holds: HoldBook
 ) -> None:
     """Прогон целиком на Flex: каждый вызов судьи — с `service_tier`, журнал расхода — те же
     токены (тариф их не меняет, дневные потолки считают их как есть), деньги судьи в отчёте —
@@ -532,10 +531,7 @@ async def test_an_economy_run_pays_the_same_tokens_at_the_flex_price(
 
     assert len(bodies) == 4  # разбор описания и три сайта
     assert {body.get("service_tier") for body in bodies} == {"flex"}
-    journal = await session.scalars(
-        select(UsageRecordModel.units).where(UsageRecordModel.operation == "sales_segment_judge")
-    )
-    assert sum(units or 0 for units in journal.all()) == 3 * 1300
+    assert model_holds.spent("sales_segment_judge") == 3 * 1300
     judged_row = {row.item: row for row in spend_rows(run)}["judge"]
     assert judged_row.fact_units == 3 * 1300
     assert judged_row.fact_usd == round(3 * (1000 * 0.25 + 300 * 2.0) * 0.5 / 1e6, 4)

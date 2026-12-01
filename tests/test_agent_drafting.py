@@ -44,6 +44,7 @@ from backend.features.core.usage import LlmCapExceededError
 from backend.features.replies.pipeline import Inbox
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from tests.conftest import HoldBook, billed
 from tests.test_replies_inbox import NOW, SECRET, reply_from, sent
 
 __all__ = ["sent"]  # фикстура приёма — отсюда её видит pytest
@@ -61,6 +62,15 @@ class FakeWriter:
     async def write(self, request: Request) -> Written:
         self.seen.append(request)
         return self.written
+
+
+class BilledWriter(FakeWriter):
+    """Агент на месте модели — со счётом вызова, как у настоящего (`shared/llm.post_chat`):
+    операция черновика доноров."""
+
+    async def write(self, request: Request) -> Written:
+        await billed(AGENT_STAGES[Stage.DONORS].usage_operation, self.written.tokens)
+        return await super().write(request)
 
 
 def signing_model(request: httpx.Request) -> httpx.Response:
@@ -214,11 +224,13 @@ class TestAgain:
         assert "уже решили" in decided.skipped
 
     async def test_spend_is_journaled_as_the_stage_operation(
-        self, session: AsyncSession, reply: ReplyModel
+        self, session: AsyncSession, reply: ReplyModel, model_holds: HoldBook
     ) -> None:
+        """Счёт черновика пишет сам вызов модели — операцией этапа (`shared/llm.post_chat`)."""
         await agent_on(session)
+        model_holds.into(session)
 
-        await drafting.draft_answer(session, FakeWriter(), reply.id)
+        await drafting.draft_answer(session, BilledWriter(), reply.id)
 
         units = await session.scalar(
             select(func.sum(UsageRecordModel.units)).where(
@@ -228,11 +240,16 @@ class TestAgain:
         assert units == 40
 
     async def test_cap_stops_before_the_model(
-        self, session: AsyncSession, reply: ReplyModel, monkeypatch: pytest.MonkeyPatch
+        self,
+        session: AsyncSession,
+        reply: ReplyModel,
+        monkeypatch: pytest.MonkeyPatch,
+        model_holds: HoldBook,
     ) -> None:
         await agent_on(session)
         monkeypatch.setattr(llm_cfg, "DAILY_TOKEN_CAP", 1)
-        await drafting.draft_answer(session, FakeWriter(), reply.id)  # 40 токенов — за потолком
+        model_holds.into(session)
+        await drafting.draft_answer(session, BilledWriter(), reply.id)  # 40 токенов — за потолком
         agent = FakeWriter()
 
         with pytest.raises(LlmCapExceededError):
