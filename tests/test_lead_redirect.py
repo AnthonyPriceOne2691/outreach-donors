@@ -227,6 +227,16 @@ class TestTheModelPicksALabel:
         assert not got.redirect
         assert said in (got.trouble or "")
 
+    def test_invisible_marks_in_the_reply_do_not_break_the_quote(self) -> None:
+        """Письмо разбито невидимыми знаками (U+2060 после точки, U+FEFF, U+200B), а цитата модели —
+        без них: это та же фраза, и переадресация состоится (лог проверок 01.12.2026)."""
+        hidden = "Dear member, \ufeff\u200b Please contact our partners team.\u2060 At [address 1]."
+        said = self._said(quote="Please contact our partners team. At [address 1]")
+
+        got = judged(said, self.LABELS, hidden)
+
+        assert (got.redirect, got.trouble) == (True, None)
+
     def test_no_redirect_and_broken_answer(self) -> None:
         assert judged(json.dumps({"redirect": False}), self.LABELS, self.HIDDEN).trouble is None
         assert judged("не JSON", self.LABELS, self.HIDDEN).trouble

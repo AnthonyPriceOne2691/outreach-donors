@@ -8,13 +8,21 @@
 
 Проверки — те же, что у «взять» (`ReplyRepository.open_lead`): не лид, уже в работе или уже в
 отказе — отказ словами до записи. Журнал пишет маршрут (`AuditAction.LEAD_REFUSED`).
+
+**Решение по ответу закрывает и ранние ждущие ответы того же диалога** (`cover_earlier`, лог
+проверок 01.12.2026): у собеседника, писавшего не раз, «В отказ» по последнему ответу оставлял
+ранние ждать человека, и диалог оставался «лид — ждёт человека». Решают переписку, а не письмо:
+ранние получают то же решение, тот же «кто и когда». Ответ, пришедший позже решения, ждёт, как и ждал.
 """
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from backend.features.core.domain import ReplyDecision
+from sqlalchemy import update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from backend.features.core.domain import ReplyDecision, ReplyKind
 from backend.features.core.models.outreach import ReplyModel
 from backend.features.replies.repository import ReplyRepository
 
@@ -29,3 +37,26 @@ async def refuse(
     reply.reviewed_at = moment
     reply.decision = ReplyDecision.REFUSED
     return moment
+
+
+async def cover_earlier(session: AsyncSession, reply: ReplyModel) -> int:
+    """Ранние ждущие ответы человека того же диалога — тем же решением, что у `reply` (взят или в
+    отказе): «кто и когда» и слово решения. Сколько закрыто. Передачу в CRM это не ставит: её
+    ставит кнопка только по своему ответу, а в отказе ответ в CRM и не уходит."""
+    if reply.thread_id is None or reply.reviewed_at is None:
+        return 0
+    covered = await session.execute(
+        update(ReplyModel)
+        .where(
+            ReplyModel.thread_id == reply.thread_id,
+            ReplyModel.id != reply.id,
+            ReplyModel.kind == ReplyKind.HUMAN,
+            ReplyModel.reviewed_at.is_(None),
+            ReplyModel.created_at <= reply.created_at,
+        )
+        .values(
+            reviewed_by=reply.reviewed_by, reviewed_at=reply.reviewed_at, decision=reply.decision
+        )
+        .execution_options(synchronize_session=False)
+    )
+    return int(getattr(covered, "rowcount", 0) or 0)

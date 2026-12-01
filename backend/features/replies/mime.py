@@ -39,7 +39,7 @@ from typing import Any
 
 from backend.features.replies.charsets import decode_fields
 from backend.features.replies.form_data import FormFile, RawForm
-from backend.features.replies.html_text import text_from_html
+from backend.features.replies.html_text import looks_like_markup, readable, text_from_html
 from backend.features.replies.inbound import (
     MAX_BODY_CHARS,
     Attachment,
@@ -326,9 +326,11 @@ def _body_text(fields: Mapping[str, str]) -> str:
     мешал бы правилам, которые узнают цитату и подпись по концу строки.
     """
     text = _first(fields, "text", "plain", "body-plain")
-    if not text:
+    if not text or looks_like_markup(text):
+        # «Текстовая» часть с разметкой (службы поддержки): HTML-часть письма вернее, нет её —
+        # та же часть без тегов и стилей (`html_text.readable`).
         html = _first(fields, "html", "body-html")
-        text = text_from_html(html, limit=MAX_BODY_CHARS) if html else ""
+        text = text_from_html(html, limit=MAX_BODY_CHARS) if html else readable(text)
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 

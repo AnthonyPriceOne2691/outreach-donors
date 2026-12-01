@@ -254,6 +254,10 @@ async def take_lead(
     repository = ReplyRepository(session)
     reply = await repository.reply(reply_id)
     taken_at = await repository.take_lead(reply, by=author.email)
+    await session.flush()
+    await lead_refusal.cover_earlier(
+        session, reply
+    )  # ранние ждущие того же диалога — тоже в работе
     await AccessRepository(session).record(
         AuditAction.LEAD_TAKEN,
         author_id=author.id,
@@ -285,6 +289,8 @@ async def refuse_lead(
     repository = ReplyRepository(session)
     reply = await repository.reply(reply_id)
     refused_at = await lead_refusal.refuse(repository, reply, by=author.email)
+    await session.flush()
+    await lead_refusal.cover_earlier(session, reply)  # ранние ждущие того же диалога — тоже в отказ
     await AccessRepository(session).record(
         AuditAction.LEAD_REFUSED,
         author_id=author.id,
