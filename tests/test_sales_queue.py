@@ -500,7 +500,9 @@ async def test_spend_cap_of_the_model_stops_the_build_before_the_next_letter(
     monkeypatch.setattr(llm_cfg, "SALES_DAILY_TOKEN_CAP", 0)
     for name in ("one", "two", "three"):
         await w.lead(session, world.hypothesis_id, f"{name}@{name}.example.test")
-    rewriter = w.CorridorRewriter()
+    rewriter = w.CorridorRewriter(
+        session=session
+    )  # счёт каждого вызова — в журнале, как у post_chat
 
     report = await _build(session, world, rewriter)
 

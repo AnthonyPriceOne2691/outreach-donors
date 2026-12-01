@@ -16,6 +16,8 @@ from typing import Any
 import httpx
 import pytest
 from backend.config import llm as llm_cfg
+from backend.features.core import usage
+from backend.features.core.domain import Stage
 from backend.shared import llm_spend
 from backend.shared.llm import (
     API_URL,
@@ -145,11 +147,32 @@ class TestALostAnswer:
 
 
 class TestTheProviderAnswers:
-    async def test_an_answer_releases_its_reserve(self, model_holds: HoldBook) -> None:
+    async def test_an_answer_turns_its_reserve_into_the_bill(self, model_holds: HoldBook) -> None:
         answer = await _call(Provider(_ok()))
 
         assert isinstance(answer, dict)
-        assert list(model_holds.states.values()) == ["released"]
+        assert list(model_holds.states.values()) == ["fact"]
+        assert model_holds.spent() == 42
+
+    async def test_the_bill_carries_the_run_and_stage_of_the_call_area(
+        self, model_holds: HoldBook
+    ) -> None:
+        with llm_spend.scope(run_id=7), llm_spend.scope(stage=Stage.ADVERTISERS):
+            await _call(Provider(_ok()))
+        await _call(Provider(_ok()))
+
+        bills = [(run_id, stage) for _, _, run_id, stage in model_holds.facts()]
+        assert bills == [(7, Stage.ADVERTISERS), (None, None)]
+
+    async def test_a_cap_refusal_of_the_ledger_reaches_the_caller_without_a_call(
+        self, model_holds: HoldBook
+    ) -> None:
+        model_holds.refuse = "не хватает лимита раздела «Аутрич» на сегодня"
+        provider = Provider(_ok())
+
+        with pytest.raises(usage.LlmCapExceededError, match="Аутрич"):
+            await _call(provider)
+        assert provider.calls == 0
 
     @pytest.mark.parametrize("status", [429, 503])
     async def test_rate_and_overload_are_repeated_and_free(

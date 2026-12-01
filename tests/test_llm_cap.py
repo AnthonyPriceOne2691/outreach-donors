@@ -29,6 +29,7 @@ from backend.shared.numbers import spaced
 from backend.workers import jobs
 from fastapi import status
 from sqlalchemy.ext.asyncio import AsyncSession
+from tests.conftest import model_fact
 from tests.test_letters_advertisers import FakeExtractor
 from tests.test_letters_queue import FakeRewriter, _build, make_donor
 from tests.test_replies_inbox import NOW, inbound_secret, reply_from, sent
@@ -67,7 +68,7 @@ async def _run(session: AsyncSession) -> int:
 async def _spend(
     session: AsyncSession, tokens: int, *, run_id: int | None = None, days_ago: int = 0
 ) -> None:
-    entry = usage.record(session, operation=JUDGE_OPERATION, units=tokens, run_id=run_id)
+    entry = model_fact(session, operation=JUDGE_OPERATION, tokens=tokens, run_id=run_id)
     await session.flush()
     if days_ago:
         entry.created_at = datetime.now(UTC) - timedelta(days=days_ago)

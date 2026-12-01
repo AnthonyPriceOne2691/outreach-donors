@@ -32,6 +32,7 @@ from backend.features.runs.repository import RunRepository
 from backend.features.topics.cost import ESTIMATE as TOPIC_ESTIMATE
 from backend.shared.numbers import spaced
 from sqlalchemy.ext.asyncio import AsyncSession
+from tests.conftest import model_fact
 from tests.test_competitor_run import PLENTY, Ahrefs, NoSerp, T, _rows, _run, _usage
 
 #: Два конкурента, по сайту в списке: оба сайта — не платформы, их пропустит гейт исключений.
@@ -303,8 +304,7 @@ class TestModelCaps:
         self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setattr("backend.config.llm.DAILY_TOKEN_CAP", 50_000)
-        runs = RunRepository(session)
-        await runs.record_tokens(run_id=None, operation="site_judge", tokens=20_000)
+        model_fact(session, operation="site_judge", tokens=20_000)
         run = await _run(session)
         ahrefs = Ahrefs(LISTS)
 

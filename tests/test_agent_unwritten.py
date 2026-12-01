@@ -20,7 +20,6 @@ from backend.config import llm as llm_cfg
 from backend.features.agent import drafting
 from backend.features.agent.stages import DraftNotice
 from backend.features.agent.writer import DraftUnavailableError, Request, Written
-from backend.features.core import usage
 from backend.features.core.domain import DraftStatus
 from backend.features.core.models.agent import AgentDraftModel
 from backend.features.core.models.outreach import ReplyModel
@@ -28,6 +27,7 @@ from backend.features.core.usage import LlmCapExceededError
 from backend.workers import agent_jobs
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from tests.conftest import spent_row
 from tests.test_agent_drafting import FakeWriter, agent_on, donors_with, reply, stored
 from tests.test_parse_requeue import _Closable
 from tests.test_replies_inbox import sent
@@ -124,7 +124,7 @@ async def test_a_spent_cap_leaves_a_draft_for_the_human_without_calling_the_mode
 ) -> None:
     monkeypatch.setattr(llm_cfg, "AGENT_DAILY_TOKEN_CAP", 83)
     await agent_on(session)
-    usage.record(session, operation="agent_draft", units=83)
+    spent_row(session, operation="agent_draft", units=83)
     await session.commit()
     writer = _writer(monkeypatch, KEY_REFUSED)
 

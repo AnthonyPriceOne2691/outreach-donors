@@ -35,7 +35,6 @@ from backend.config import llm as llm_cfg
 from backend.features.agent import guarding
 from backend.features.agent.stages import SALES_STAGE, Conversation
 from backend.features.agent.writer import DraftUnavailableError, Turn
-from backend.features.core import usage
 from backend.features.sales.agent import calling, parts
 from backend.features.sales.models import KbKind
 from backend.shared.llm import Refusal
@@ -251,9 +250,7 @@ async def classify(
         raise DraftUnavailableError(
             f"ситуация письма не разобрана: {answer}", permanent=answer.permanent
         )
-    if answer.tokens:
-        usage.record(session, operation=OPERATION, units=answer.tokens)
-    return parse(
+    return parse(  # строку расхода пишет сам вызов модели (`post_chat`)
         answer.content,
         letter=last_letter(conversation.turns),
         tags=tags,

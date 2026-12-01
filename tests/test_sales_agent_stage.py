@@ -36,6 +36,7 @@ from backend.features.core.usage import LlmCapExceededError
 from backend.features.sales.agent import parts, situation
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from tests.conftest import HoldBook, billed
 from tests.test_sales_agent_brief import CALL, NAME, world
 from tests.test_sales_agent_situation import LETTER, TOKENS, Plug, llm, talk
 from tests.test_sales_model import ROOT
@@ -55,6 +56,13 @@ GOOD = (
 BAD = GOOD.replace("We audit websites", "An audit costs $500")
 INFORM = {"situation": "asks_info", "confidence": 0.9}
 ALLOW = {"claims": [], "promises": [], "tone": {"ok": True, "problem": ""}}
+
+
+@pytest.fixture(autouse=True)
+def bills_in_the_journal(model_holds: HoldBook, session: AsyncSession) -> None:
+    """Счета вызовов модели — и строками журнала теста, как их пишет учёт вызова на проде
+    (`post_chat`: резерв → факт); проверки расхода и потолка читают журнал."""
+    model_holds.into(session)
 
 
 @pytest.fixture
@@ -82,6 +90,9 @@ class Writer:
     async def write(self, request: Request) -> Written:
         self.seen.append(request)
         body = self.bodies.pop(0) if len(self.bodies) > 1 else self.bodies[0]
+        await billed(
+            parts.DRAFT_OPERATION, WRITER_TOKENS
+        )  # счёт — как у настоящего вызова писателя
         return Written(body=body, needs_human=False, reason=None, tokens=WRITER_TOKENS)
 
 

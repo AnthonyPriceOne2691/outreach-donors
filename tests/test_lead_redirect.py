@@ -21,6 +21,7 @@ import httpx
 import pytest
 from backend.config import outreach as outreach_cfg
 from backend.config import redirect as redirect_cfg
+from backend.features.core import usage
 from backend.features.core.domain import (
     ContactSource,
     MessageStatus,
@@ -49,7 +50,7 @@ from backend.features.replies.repository import ReplyRepository
 from httpx import AsyncClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.conftest import bearer
+from tests.conftest import HoldBook, bearer
 from tests.test_letters_advertisers import NOW, SECRET, answer_to, sent_offer
 
 MakeUser = Callable[..., Awaitable[UserModel]]
@@ -235,7 +236,7 @@ class TestTheModelPicksALabel:
 @pytest.mark.usefixtures("legal")
 class TestTheLetterGoesToTheNamedAddress:
     async def test_the_same_letter_goes_in_the_same_thread_to_the_new_contact(
-        self, session: AsyncSession
+        self, session: AsyncSession, model_holds: HoldBook
     ) -> None:
         first, reply = await asked(session)
         noted = await decision(session)
@@ -270,11 +271,13 @@ class TestTheLetterGoesToTheNamedAddress:
             PARTNERS,
             420,
         )
+        # Счёт пишет сам вызов модели (`shared/llm.post_chat`); этап — по операции, Этап 2.
+        assert model_holds.facts() == [("lead_redirect", 420, None, None)]
+        assert usage.OPERATION_STAGES["lead_redirect"] is Stage.ADVERTISERS
         spent = await session.scalar(
             select(UsageRecordModel).where(UsageRecordModel.operation == "lead_redirect")
         )
-        assert spent is not None
-        assert (spent.units, spent.stage) == (420, Stage.ADVERTISERS)
+        assert spent is None, "строку модели пишет учёт вызова, а не переадресация"
 
     async def test_the_model_sees_labels_and_is_told_the_reply_is_data(
         self, session: AsyncSession
@@ -557,7 +560,7 @@ async def test_a_reply_of_another_kind_is_not_noted(session: AsyncSession, legal
 
 @pytest.mark.usefixtures("legal")
 async def test_a_crash_after_the_model_keeps_the_spend_and_waits(
-    session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    session: AsyncSession, monkeypatch: pytest.MonkeyPatch, model_holds: HoldBook
 ) -> None:
     """Сбой после вызова модели не теряет расход и выбранный адрес, а строка ждёт паузу: следующий
     проход модель второй раз не спрашивает."""
@@ -575,8 +578,7 @@ async def test_a_crash_after_the_model_keeps_the_spend_and_waits(
     row = await decision(session)
     assert (row.state, row.address, row.tried_at) == ("pending", PARTNERS, LATER)
     assert len(first.seen) == 1
-    spent = select(func.count()).where(UsageRecordModel.operation == "lead_redirect")
-    assert await session.scalar(spent) == 1
+    assert model_holds.spent("lead_redirect") == 420, "счёт вызова — в учёте, сбой его не снял"
 
     monkeypatch.setattr(deciding, "address_refusal", real)
     again = Model()

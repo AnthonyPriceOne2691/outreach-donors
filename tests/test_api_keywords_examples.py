@@ -26,7 +26,7 @@ from backend.features.keywords.hygiene import parse_phrases
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.conftest import bearer
+from tests.conftest import HoldBook, bearer, billed
 
 MakeUser = Callable[..., Awaitable[UserModel]]
 SignIn = Callable[..., Awaitable[str]]
@@ -67,6 +67,7 @@ class FakeModel:
             self.refusals.append("модель, отказ (чинить): HTTP 401: ключ не принят")
             return None
         self.tokens_spent += 300
+        await billed("keywords", 300)  # счёт вызова — как у настоящего (`shared/llm.post_chat`)
         if theme:
             return json.dumps(THEME, ensure_ascii=False)
         self._count += 1
@@ -89,9 +90,10 @@ async def admin_token(make_user: MakeUser, sign_in: SignIn) -> str:
 
 
 @pytest.fixture
-def world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    """Подделаны сеть до сайтов и модель: маршрут идёт настоящим путём сборки."""
-    state: dict[str, Any] = {"seen": [], "model": FakeModel()}
+def world(monkeypatch: pytest.MonkeyPatch, model_holds: HoldBook) -> dict[str, Any]:
+    """Подделаны сеть до сайтов и модель: маршрут идёт настоящим путём сборки. Счета вызовов
+    модели — в учёте теста (`held`)."""
+    state: dict[str, Any] = {"seen": [], "model": FakeModel(), "held": model_holds}
 
     def handle(request: httpx.Request) -> httpx.Response:
         state["seen"].append(str(request.url))
@@ -164,8 +166,9 @@ class TestBuild:
         ]
         assert made["theme_tokens"] == 300
         assert made["tokens"] == world["model"].tokens_spent
-        # Строка журнала — одна, на всю сборку: тема и ключи — одна модель и один счёт.
-        assert await spent(session) == [made["tokens"]]
+        # Счета — у каждого вызова (`shared/llm.post_chat`), а маршрут строки не добавляет.
+        assert world["held"].spent("keywords") == made["tokens"]
+        assert await spent(session) == []
         assert world["model"].closed
 
     async def test_bad_lines_cost_neither_a_request_nor_a_token(
@@ -241,7 +244,7 @@ class TestBuild:
         world: dict[str, Any],
         session: AsyncSession,
     ) -> None:
-        """Тема ответила, углы — нет: 502, а токены темы — строкой журнала, как у
+        """Тема ответила, углы — нет: 502, а токены темы — в журнале счётом вызова, как у
         сборки по теме (аудит 10.10.2026: иначе расход выглядит меньше настоящего)."""
         world["model"].refuse_phrases = True
 
@@ -251,7 +254,8 @@ class TestBuild:
 
         assert response.status_code == 502
         assert "модель отказала" in response.text
-        assert await spent(session) == [300]
+        assert world["held"].spent("keywords") == 300
+        assert await spent(session) == []
 
 
 class TestRefusalsBeforeTheSites:

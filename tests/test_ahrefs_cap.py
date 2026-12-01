@@ -53,7 +53,7 @@ from httpx import AsyncClient
 from sqlalchemy import func, select, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.conftest import bearer
+from tests.conftest import bearer, model_fact
 from tests.migration_helpers import load_migration
 from tests.test_send_race import committed_sessions
 
@@ -720,7 +720,7 @@ async def test_the_spent_of_the_cycle_is_ours_and_only_ahrefs(session: AsyncSess
     await known_key(session)
     usage.record(session, operation="batch_metrics", units=SPENT, stage=Stage.ADVERTISERS)
     usage.record(session, operation="serp_search", amount_usd=42)
-    usage.record(session, operation="reply_parse", units=999)
+    model_fact(session, operation="reply_parse", tokens=999)
     await session.flush()
 
     assert (await key_cap(session)).spent == SPENT

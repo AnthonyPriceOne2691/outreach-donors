@@ -42,7 +42,7 @@ from httpx import AsyncClient
 from sqlalchemy import select, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.conftest import bearer
+from tests.conftest import bearer, model_fact
 from tests.migration_helpers import load_migration
 
 MakeUser = Callable[..., Awaitable[UserModel]]
@@ -58,7 +58,7 @@ SUGGESTED = Block(50 * M, 20, 20, 30)
 
 
 async def _spend(session: AsyncSession, operation: str, tokens: int) -> None:
-    usage.record(session, operation=operation, units=tokens)
+    model_fact(session, operation=operation, tokens=tokens)
     await session.flush()
 
 

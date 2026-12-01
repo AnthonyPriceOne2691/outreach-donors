@@ -47,6 +47,7 @@ class SiteSearch:
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from tests.conftest import billed, held
 
 T = Thresholds(min_dr=20, min_org_traffic=500, min_refdomains=100, min_keywords=300)
 
@@ -133,12 +134,14 @@ async def test_ladder_saved_then_search_then_home(
 
     async def fake_judge(http: object, **kwargs: object) -> Judgement:
         judged_on[str(kwargs["host"])] = str(kwargs["title"])
+        await billed("site_judge", 100)  # счёт вызова — как у настоящего (`post_chat`)
         if kwargs["host"] == "homeonly.com":
             # По главной модель путает издание со своим курсом с магазином.
             return Judgement(Intent.SELLS_OWN, Recommendation.REJECT, "x", "продаёт своё", "m", 100)
         return Judgement(Intent.EDITORIAL_ADS, Recommendation.ACCEPT, "x", "издание", "m", 100)
 
     async def fake_arbiter(http: object, **kwargs: object) -> Judgement:
+        await billed("site_judge", 50)
         return Judgement(Intent.EDITORIAL_ADS, Recommendation.ACCEPT, "x", "издание", "m", 50)
 
     monkeypatch.setattr("backend.features.donors.judging.arbitrate", fake_arbiter)
@@ -169,7 +172,8 @@ async def test_ladder_saved_then_search_then_home(
         r.operation: r for r in (await session.execute(select(UsageRecordModel))).scalars().all()
     }
     assert float(spent["serp_search"].amount_usd) == pytest.approx(0.004)
-    assert spent["site_judge"].units == report.judge.tokens
+    assert "site_judge" not in spent, "строку модели пишет учёт вызова, а не досуд"
+    assert held().spent("site_judge") == report.judge.tokens
 
     rows = {d.host: d for d in (await session.execute(select(DomainModel))).scalars().all()}
     assert rows["homeonly.com"].judge_reason.startswith(FROM_HOME), "вердикт по главной помечен"

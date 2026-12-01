@@ -40,6 +40,7 @@ from backend.features.letters.uniqueness import (
 from backend.workers import jobs
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from tests.conftest import HoldBook, billed
 from tests.test_letters_advertisers import ANCHOR, DONOR, PAGE, make_advertiser, priced_donor
 from tests.test_niche_letters import BOOKIE, _business
 
@@ -132,6 +133,7 @@ class ZoneRewriter:
         self.rendered[about.host], self.zones[about.host] = rendered, zones
         # Отказ по зоне — нотой, как у настоящего переписчика (`RewriteClient._collect`).
         notes = [f"зона «{name}» осталась шаблонной" for name in refused]
+        await billed("letter_rewrite", TOKENS)  # счёт вызова — как у настоящего (`post_chat`)
         return RewriteResult(zones=zones, tokens_spent=TOKENS, notes=notes)
 
     async def aclose(self) -> None:
@@ -272,7 +274,11 @@ class TestDonorLetter:
         assert (rewriter.calls, report.tokens_spent) == (1, TOKENS)
 
     async def test_tokens_per_letter_are_the_same_as_without_selection(
-        self, session: AsyncSession, filled_legal: None, monkeypatch: pytest.MonkeyPatch
+        self,
+        session: AsyncSession,
+        filled_legal: None,
+        monkeypatch: pytest.MonkeyPatch,
+        model_holds: HoldBook,
     ) -> None:
         """Подбор — из того же ответа: вызов модели на письмо один, токены и строки расхода —
         те же, что у сборки без подбора."""
@@ -288,10 +294,12 @@ class TestDonorLetter:
         assert (with_selection.off_corridor, without.off_corridor) == (0, 2)
         assert chosen_by_core.calls == every_zone.calls == 2
         assert with_selection.tokens_spent == without.tokens_spent == 2 * TOKENS
+        bills = [tokens for operation, tokens, *_ in model_holds.facts()]
+        assert bills == [TOKENS] * 4
         units = await session.scalars(
             select(UsageRecordModel.units).where(UsageRecordModel.operation == "letter_rewrite")
         )
-        assert list(units) == [TOKENS] * 4
+        assert list(units) == [], "счёт пишет вызов, сборка строк не добавляет"
 
     async def test_zone_the_model_refused_is_a_note_and_the_dropped_one_is_not(
         self, session: AsyncSession, filled_legal: None

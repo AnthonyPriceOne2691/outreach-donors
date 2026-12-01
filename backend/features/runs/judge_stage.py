@@ -124,6 +124,8 @@ async def judge_stage(
                 stopped=stopped,
             )
             await _save_judged(deps, run, part)
+            if part.capped is not None:  # строгий потолок в вызове: пачка сохранена, прогон встаёт
+                raise part.capped
             stopped = stopped or part.summary.stopped
             if topics is not None:
                 await topics.classify(http, chunk, candidates.texts, part.homes, stopped=stopped)
@@ -138,13 +140,9 @@ async def judge_stage(
 
 async def _save_judged(deps: RunDeps, run: RunModel, part: JudgePass) -> None:
     """Вердикты пачки — СРАЗУ, до метрик и до следующей пачки: прогон, упавший на
-    Ahrefs или посреди суда, не должен стоить уже оплаченных токенов. Токены и
-    деньги `site:` — в журнал рядом."""
+    Ahrefs или посреди суда, не должен стоить уже оплаченных токенов. Деньги `site:` — в журнал
+    рядом; токены судьи записал сам вызов модели (`shared/llm.post_chat`, область прогона)."""
     await deps.donors.save_judgements(part.verdicts)
-    if part.summary.tokens:
-        await deps.runs.record_tokens(
-            run_id=run.id, operation=JUDGE_OPERATION, tokens=part.summary.tokens
-        )
     if part.summary.index_usd:
         await deps.runs.record_money(
             run_id=run.id, operation=SERP_OPERATION, amount_usd=part.summary.index_usd

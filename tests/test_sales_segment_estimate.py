@@ -17,7 +17,7 @@ from backend.config import llm as llm_cfg
 from backend.config import sales as sales_cfg
 from backend.config import serp as serp_cfg
 from backend.config.judge import JudgeMode
-from backend.features.core import llm_caps, usage
+from backend.features.core import llm_caps
 from backend.features.core.domain import UsageProvider
 from backend.features.core.models.domain import DomainModel
 from backend.features.core.models.ops import UsageRecordModel
@@ -33,6 +33,7 @@ from backend.features.sales.segment_models import (
     SalesSegmentRunModel,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
+from tests.conftest import spent_row
 from tests.test_sales_segment_judge import MODEL_KEY
 from tests.test_sales_segment_run import hypothesis
 
@@ -121,7 +122,7 @@ async def test_a_paid_address_search_and_check_are_named_as_upper_bounds(
     monkeypatch.setattr(sales_cfg, "VERIFIER_PROVIDER", "live")
     monkeypatch.setattr(sales_cfg, "VERIFIER_MONTH_CAP", "1500")
     owner = await hypothesis(session)
-    usage.record(session, operation="sales_verify", units=120)  # уже в этом месяце
+    spent_row(session, operation="sales_verify", units=120)  # уже в этом месяце
     await session.flush()
 
     found = await estimate(session, ask(owner.id, depth_pages=2))

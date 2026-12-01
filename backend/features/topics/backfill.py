@@ -42,7 +42,6 @@ from backend.features.core.models.domain import DomainModel
 from backend.features.core.models.donor import DonorModel
 from backend.features.core.models.run import RunModel
 from backend.features.core.usage import ensure_llm_within_cap
-from backend.features.core.usage import record as record_usage
 from backend.features.donors.home_signals import check_home
 from backend.features.review.candidates import Decision
 from backend.features.runs.planning import SerpText, saved_texts
@@ -55,7 +54,6 @@ from backend.features.topics.classifier import (
 )
 from backend.features.topics.cost import PerSite, per_site
 from backend.features.topics.step import (
-    TOPIC_OPERATION,
     Answered,
     TopicSummary,
     classify_many,
@@ -245,8 +243,6 @@ async def backfill_topics(
     async def write(host: str, verdict: TopicVerdict) -> None:
         if not verdict.unanswered:
             await store.save({host: record_of(verdict)})
-        if verdict.tokens:
-            record_usage(session, operation=TOPIC_OPERATION, units=verdict.tokens)
         await session.commit()
         report.summary.record(verdict)
 

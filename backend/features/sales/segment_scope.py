@@ -26,7 +26,6 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
 
-from backend.features.core import usage
 from backend.features.sales.geo import COUNTRIES
 from backend.features.sales.hypothesis_countries import known_codes
 from backend.features.sales.segment_models import SalesSegmentRunModel
@@ -168,18 +167,16 @@ def entry(digest: str, read: Scope | str, tokens: int) -> dict[str, Any]:
     return {**base, **read.as_json(), "words": read.words}
 
 
-async def write(session: AsyncSession, run: Run, found: dict[str, Any], *, operation: str) -> None:
-    """Разбор — в отчёт прогона одной SQL-правкой своего ключа (прочие ключи пишут другие), токены —
-    в журнал расхода; объект прогона в сессии видит то же без лишней записи. Коммит — здесь: разбор
-    оплачен и не должен потеряться с откатом прохода."""
+async def write(session: AsyncSession, run: Run, found: dict[str, Any]) -> None:
+    """Разбор — в отчёт прогона одной SQL-правкой своего ключа (прочие ключи пишут другие); строку
+    расхода за токены пишет сам вызов модели (`post_chat`). Объект прогона в сессии видит то же без
+    лишней записи. Коммит — здесь: разбор оплачен и не должен потеряться с откатом прохода."""
     await session.execute(
         update(Run)
         .where(Run.id == run.id)
         .values(report=Run.report.op("||")(literal({KEY: found}, type_=JSONB)))
         .execution_options(synchronize_session=False)
     )
-    if found.get("tokens"):
-        usage.record(session, operation=operation, units=int(found["tokens"]))
     await session.commit()
     set_committed_value(run, "report", {**(run.report or {}), KEY: found})
     if found.get("failed"):

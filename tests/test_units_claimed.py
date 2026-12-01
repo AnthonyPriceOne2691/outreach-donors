@@ -16,6 +16,7 @@ from backend.features.donors.verdict import Thresholds
 from backend.features.runs.budget import units_left
 from backend.features.runs.repository import RunRepository
 from sqlalchemy.ext.asyncio import AsyncSession
+from tests.conftest import model_fact
 
 T = Thresholds(min_dr=20, min_org_traffic=500, min_refdomains=100, min_keywords=300)
 
@@ -65,7 +66,7 @@ class TestClaimedUnits:
         мог занять бюджет, который на деле ещё держится (23.09)."""
         repo = await _repo(session)
         run_id = await _run(repo, status=RunStatus.RUNNING, estimate=10_000, spent=3_000)
-        await repo.record_tokens(run_id=run_id, operation="site_judge", tokens=25_000)
+        model_fact(session, operation="site_judge", tokens=25_000, run_id=run_id)
         await repo.session_flush()
 
         assert await repo.claimed_units() == 7_000

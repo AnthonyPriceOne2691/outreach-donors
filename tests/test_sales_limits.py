@@ -21,7 +21,7 @@ from backend.config import sales as sales_cfg
 from backend.config import serp as serp_cfg
 from backend.features.contacts.hunter_account import remember
 from backend.features.contacts.search import CONTACTS_OPERATION
-from backend.features.core import hunter_cap, usage
+from backend.features.core import hunter_cap
 from backend.features.core.domain import AuditAction, Stage, UserRole
 from backend.features.core.models.access import AuditLogModel, UserModel
 from backend.features.core.models.ops import HunterCapModel
@@ -35,7 +35,7 @@ from backend.shared.numbers import spaced
 from httpx import AsyncClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.conftest import bearer
+from tests.conftest import bearer, spent_row
 from tests.test_hunter_account import TEST_KEY, _account
 
 MakeUser = Callable[..., Awaitable[UserModel]]
@@ -97,7 +97,7 @@ async def _account_known(session: AsyncSession) -> None:
 
 
 def _spent(session: AsyncSession, operation: str, units: int, at: datetime) -> None:
-    entry = usage.record(session, operation=operation, units=units)
+    entry = spent_row(session, operation=operation, units=units)
     entry.created_at = at
 
 
@@ -474,7 +474,7 @@ class TestReadOnlyRows:
             (40, Stage.SALES, NOW - timedelta(days=20)),
             (9, Stage.DONORS, NOW - timedelta(hours=1)),
         ):
-            entry = usage.record(session, operation=CONTACTS_OPERATION, units=units, stage=stage)
+            entry = spent_row(session, operation=CONTACTS_OPERATION, units=units, stage=stage)
             entry.created_at = at
         await session.commit()
 
@@ -524,7 +524,7 @@ class TestReadOnlyRows:
             (SERP_OPERATION, "9.00", NOW - timedelta(days=20)),
             ("serp_search", "4.00", NOW - timedelta(days=3)),
         ):
-            entry = usage.record(session, operation=operation, amount_usd=Decimal(amount))
+            entry = spent_row(session, operation=operation, amount_usd=Decimal(amount))
             entry.created_at = at
         await session.commit()
 

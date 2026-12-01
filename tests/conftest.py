@@ -56,7 +56,6 @@ from backend.features.core.domain import (
     DonorStatus,
     SenderStatus,
     Stage,
-    UsageProvider,
     UserRole,
 )
 from backend.features.core.models.access import UserModel
@@ -101,6 +100,14 @@ _GIT_BINDING_FALLBACK = (
     "GIT_REPLACE_REF_BASE",
     "GIT_SHALLOW_FILE",
     "GIT_WORK_TREE",
+)
+from tests.model_bills import (  # noqa: F401 — тесты берут помощников счёта и из conftest
+    HoldBook,
+    billed,
+    held,
+    model_fact,
+    model_row_outside_the_call,
+    spent_row,
 )
 
 
@@ -815,37 +822,6 @@ def model_marks(monkeypatch: pytest.MonkeyPatch) -> MarkStore:
     return store
 
 
-class HoldBook:
-    """Учёт резервов вызовов модели в памяти теста (`shared/llm_spend.py`): резерв, расчёт и что
-    осталось. Операция резерва проверяется, как у ядра (`core/usage_holds.LEDGER`): только операция
-    модели — иначе место вызова с опечаткой прошло бы тесты и упало бы на проде."""
-
-    def __init__(self) -> None:
-        self.holds: dict[int, llm_spend.Hold] = {}
-        self.states: dict[int, str] = {}
-        self.down = False
-
-    async def reserve(self, hold: llm_spend.Hold) -> int:
-        if self.down:
-            raise ConnectionRefusedError("выдуманная база учёта не отвечает")
-        assert usage.OPERATION_PROVIDERS.get(hold.operation) is UsageProvider.LLM, hold.operation
-        number = len(self.holds) + 1
-        self.holds[number], self.states[number] = hold, "reserved"
-        return number
-
-    async def release(self, hold_id: int) -> None:
-        self.states[hold_id] = "released"
-
-    async def keep(self, hold_id: int) -> None:
-        self.states[hold_id] = "estimated"
-
-    def kept(self) -> list[llm_spend.Hold]:
-        return [self.holds[n] for n, state in self.states.items() if state == "estimated"]
-
-    def open(self) -> list[llm_spend.Hold]:
-        return [self.holds[n] for n, state in self.states.items() if state == "reserved"]
-
-
 @pytest.fixture(autouse=True)
 def model_holds(monkeypatch: pytest.MonkeyPatch) -> HoldBook:
     """Резервы вызовов модели (`shared/llm_spend.py`) — в памяти теста, свои у каждого: ядро
@@ -854,6 +830,13 @@ def model_holds(monkeypatch: pytest.MonkeyPatch) -> HoldBook:
     book = HoldBook()
     monkeypatch.setattr(llm_spend, "_ledger", [book])
     return book
+
+
+@pytest.fixture(autouse=True)
+def _no_model_row_outside_the_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Сторож двойного счёта (30.11.2026): место, которое пишет токены модели само
+    (`usage.record` с операцией модели), — ошибка теста, а не строка журнала, как на проде."""
+    monkeypatch.setattr(usage, "_outside_the_call", model_row_outside_the_call)
 
 
 class LostBook:

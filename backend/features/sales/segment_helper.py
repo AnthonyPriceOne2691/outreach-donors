@@ -325,9 +325,7 @@ async def help_draft(
     finally:
         if client is None:
             await caller.aclose()
-    if answer.tokens:
-        usage.record(session, operation=OPERATION, units=answer.tokens)
-    found = answer.suggestion
+    found = answer.suggestion  # строку расхода пишет сам вызов модели (`post_chat`)
     if found is None:
         await session.commit()
         raise HelperFailedError(BROKE if answer.no_credits else FAILED.format(reason=answer.reason))

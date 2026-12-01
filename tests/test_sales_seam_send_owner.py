@@ -24,7 +24,6 @@ import httpx
 import pytest
 from backend.config import llm as llm_cfg
 from backend.config import sales as sales_cfg
-from backend.features.core import usage
 from backend.features.core.domain import MessageStatus, Stage
 from backend.features.core.models.outreach import MessageModel
 from backend.features.letters import followups
@@ -54,6 +53,7 @@ from rq.job import JobStatus
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from tests import test_sales_send_world as w
+from tests.conftest import spent_row
 from tests.test_mail_accounts import _ByStage
 from tests.test_mail_identity import Recording
 from tests.test_sales_autobuild import _AutoJobs
@@ -372,7 +372,7 @@ def autobuild_on(monkeypatch: pytest.MonkeyPatch, switched_on: None) -> None:
 def _capped(session: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> None:
     """Потолок модели за день набран: расход записан, потолок ниже."""
     monkeypatch.setattr(llm_cfg, "DAILY_TOKEN_CAP", 41)
-    usage.record(session, operation="sales_letter_rewrite", units=43)
+    spent_row(session, operation="sales_letter_rewrite", units=43)
 
 
 async def test_an_empty_queue_the_cap_keeps_empty_is_one_alarm_and_one_all_clear(

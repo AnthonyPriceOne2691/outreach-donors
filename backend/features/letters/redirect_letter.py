@@ -248,12 +248,10 @@ def _close(row: LeadRedirectModel, state: State, reason: str | None, now: dateti
     row.state, row.reason, row.decided_at = state, reason, now
 
 
-def _spent(session: AsyncSession, row: LeadRedirectModel, asked: Asked) -> None:
-    """Токены вызова — строкой журнала расхода и в строке решения; ответ модели — снимком."""
+def _spent(row: LeadRedirectModel, asked: Asked) -> None:
+    """Токены вызова — в строке решения (счёт в журнале записал сам вызов модели); ответ модели —
+    снимком."""
     if asked.tokens:
-        usage.record(
-            session, operation="lead_redirect", units=asked.tokens, stage=Stage.ADVERTISERS
-        )
         row.tokens += asked.tokens
     if asked.snapshot:
         row.model_answer = asked.snapshot
@@ -279,7 +277,7 @@ async def _ask(
     asked = await asker.ask(
         written(talk.reply.raw_body), subject=talk.reply.subject or "", names=names
     )
-    _spent(session, row, asked)
+    _spent(row, asked)
     if asked.retry:
         row.reason = f"ждёт разбора: {asked.trouble}"
         return False

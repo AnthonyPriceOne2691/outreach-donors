@@ -120,14 +120,12 @@ async def build_pool(
     except LlmError as exc:
         # Пустой пул из-за отказов модели — ошибка, а не результат: отдать
         # пустой список значит предложить человеку запустить прогон ни за чем.
-        # Но токены вызовов, на которые модель успела ответить, потрачены: без
-        # строки журнала расход выглядел меньше настоящего (аудит 10.10.2026).
-        await _record_tokens(session, client.tokens_spent)
+        # Токены вызовов, на которые модель успела ответить, в журнале: их счёт
+        # пишет сам вызов (`shared/llm.post_chat`, 30.11.2026).
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
     finally:
         await client.aclose()
 
-    await _record_tokens(session, pool.report.tokens)
     return _pool_view(PoolView, pool, languages)
 
 
@@ -161,15 +159,12 @@ async def build_examples_pool(
                 cap=body.cap,
             )
     except (ExamplesError, NothingReadError, UnknownPresetError, ValueError) as exc:
-        await _record_tokens(session, client.tokens_spent)
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
     except LlmError as exc:
-        await _record_tokens(session, client.tokens_spent)
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
     finally:
         await client.aclose()
 
-    await _record_tokens(session, made.pool.report.tokens)
     return _examples_view(made, languages)
 
 
@@ -219,11 +214,3 @@ def _examples_view(made: ExamplesPool, languages: tuple[str, ...]) -> ExamplesPo
         repeats=made.repeats,
         theme_tokens=made.theme_tokens,
     )
-
-
-async def _record_tokens(session: AsyncSession, tokens: int) -> None:
-    """Строка расхода на модель. Пишется и при пустом пуле, и при отказе модели:
-    строка журнала отвечает на вопрос «во что обошлось», а не «что вышло»."""
-    if tokens:
-        usage.record(session, operation="keywords", units=tokens)
-        await session.commit()

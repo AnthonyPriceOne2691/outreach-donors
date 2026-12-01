@@ -34,6 +34,7 @@ from backend.features.topics.store import TopicRecord, TopicStore
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from tests.committed_db import committed_sessions
+from tests.conftest import billed, held
 
 T = Thresholds(min_dr=20, min_org_traffic=500, min_refdomains=100, min_keywords=300)
 KNOWN = TopicRecord("travel", None, "путеводитель", "gpt-5-mini", TOPIC_VERSION, "serp")
@@ -92,10 +93,13 @@ async def _base(session: AsyncSession) -> None:
 
 
 async def _spent(session: AsyncSession) -> int | None:
-    """Токены тематики в журнале — суммой: строка на каждый ответ модели."""
-    return await session.scalar(
-        select(func.sum(UsageRecordModel.units)).where(UsageRecordModel.operation == "site_topic")
+    """Токены тематики — суммой счетов вызовов модели: их пишет сам вызов (`shared/llm.post_chat`),
+    а досуд строк тематики не пишет."""
+    rows = await session.scalar(
+        select(func.count()).where(UsageRecordModel.operation == "site_topic")
     )
+    assert rows == 0, "строку модели пишет учёт вызова, а не досуд"
+    return held().spent("site_topic") or None
 
 
 class TestPlan:
@@ -174,6 +178,8 @@ def _model(monkeypatch: pytest.MonkeyPatch, answers: dict[str, TopicVerdict]) ->
 
     async def fake(http: httpx.AsyncClient, *, host: str, text: SiteText) -> TopicVerdict:
         asked.append(host)
+        if answers[host].tokens:  # счёт вызова — как у настоящего (`shared/llm.post_chat`)
+            await billed("site_topic", answers[host].tokens)
         return answers[host]
 
     monkeypatch.setattr("backend.features.topics.step.classify", fake)
@@ -218,10 +224,8 @@ class TestBackfill:
         assert (report.summary.classified, report.summary.unanswered) == (2, 1)
         assert (report.fetched, report.by_title) == (2, 0), "обе главные открылись"
         assert "таймаут" in (report.summary.unanswered_reason or "")
-        lines = await session.scalar(
-            select(func.count()).where(UsageRecordModel.operation == "site_topic")
-        )
-        assert (await _spent(session), lines) == (2_000, 2), "строка журнала на каждый ответ"
+        lines = len([name for name, *_ in held().facts() if name == "site_topic"])
+        assert (await _spent(session), lines) == (2_000, 2), "счёт на каждый ответ"
 
     async def test_an_answer_out_of_form_keeps_the_known_topic(
         self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
@@ -356,8 +360,9 @@ async def test_a_stop_keeps_the_answers_done_and_a_repeat_takes_the_rest(
 async def test_a_failed_write_keeps_the_answers_written_before_it(
     committed: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Запись второго ответа упала посреди пачки: первый уже зафиксирован — темой и строкой
-    журнала, — и проход падает громко, а не молча."""
+    """Запись второго ответа упала посреди пачки: первый уже зафиксирован темой, и проход падает
+    громко, а не молча. Счета обоих ответов в журнале: их пишет сам вызов модели, и сбой записи
+    темы его не откатывает (30.11.2026; раньше токены второго ответа пропадали с откатом)."""
     async with committed() as session:
         for n in range(2):
             await _donor(
@@ -383,4 +388,4 @@ async def test_a_failed_write_keeps_the_answers_written_before_it(
 
     async with committed() as session:
         assert (await plan_topics(session)).hosts == ["site1.example"]
-        assert await _spent(session) == 1_000
+        assert await _spent(session) == 2_000

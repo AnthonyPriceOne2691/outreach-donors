@@ -71,7 +71,6 @@ from backend.features.sales.hypothesis_countries import CountryPolicy, policy_of
 from backend.features.sales.hypothesis_kinds import kinds_of
 from backend.features.sales.models import SalesHypothesisModel, SalesStoplistModel
 from backend.features.sales.segment_judge import (
-    OPERATION,
     SegmentClient,
     SegmentVerdict,
     segment_digest,
@@ -255,13 +254,14 @@ async def read_scope(
         return known
     try:
         await usage.ensure_llm_within_cap(session, now=moment, own=usage_cap.sales_cap())
+        # Строгий потолок ядра отказывает и самому вызову (при резерве) — тем же исключением.
+        found, asked = await client.scope(segment)
     except usage.LlmCapExceededError as exc:
         logger.warning(
             "разбор описания не спрошен: потолок модели продаж", extra={"error": str(exc)}
         )
         tally.stopped = str(exc)
         return None
-    found, asked = await client.scope(segment)
     tally.paid(asked.tokens, asked.spent)
     if asked.no_credits:
         # Не «сбой разбора»: к сайтам проход не идёт — они ждут «Продолжить» после пополнения.
@@ -269,7 +269,7 @@ async def read_scope(
         tally.stopped = NO_CREDITS
         return None
     entry = segment_scope.entry(digest, found, asked.tokens)
-    await segment_scope.write(session, run, entry, operation=OPERATION)
+    await segment_scope.write(session, run, entry)
     return found if isinstance(found, Scope) else None
 
 

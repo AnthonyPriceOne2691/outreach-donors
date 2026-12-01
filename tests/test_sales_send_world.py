@@ -25,8 +25,10 @@ from backend.features.letters.rewrite import Personalization, RewriteResult
 from backend.features.letters.uniqueness import difference
 from backend.features.sales import chain, chain_text, hypotheses, sender
 from backend.features.sales.models import LeadSource, LeadStatus, SalesLeadModel
+from backend.features.sales.usage_cap import LETTER_REWRITE
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from tests.conftest import model_fact
 
 #: Некруглое выдуманное время — не дата-обязательство.
 NOW = datetime(2026, 10, 14, 9, 37, tzinfo=UTC)
@@ -180,8 +182,9 @@ class CorridorRewriter:
     от шаблона не войдёт в коридор, — как и просят настоящую модель. `hints` — подсказка
     каждого вызова (`None` — первой попытке её нет)."""
 
-    def __init__(self, target: float = 0.2) -> None:
+    def __init__(self, target: float = 0.2, *, session: AsyncSession | None = None) -> None:
         self.target = target
+        self.session = session
         self.seen: list[Personalization] = []
         self.hints: list[str | None] = []
 
@@ -196,9 +199,16 @@ class CorridorRewriter:
                 words[index] = f"changed{index}"
                 result = {key: " ".join(value) for key, value in zones.items()}
                 if difference(rendered.body, assemble(rendered, result).body) >= self.target:
-                    return RewriteResult(zones=result, tokens_spent=37)
+                    return self.billed(RewriteResult(zones=result, tokens_spent=37))
             zones[name] = words
         return RewriteResult(zones={key: " ".join(value) for key, value in zones.items()})
+
+    def billed(self, result: RewriteResult) -> RewriteResult:
+        """Счёт вызова строкой журнала — как его пишет настоящий вызов модели (`post_chat`, резерв →
+        факт): с сессией тест потолка по журналу видит расход каждого вызова; без неё — без строки."""
+        if self.session is not None and result.tokens_spent:
+            model_fact(self.session, operation=LETTER_REWRITE, tokens=result.tokens_spent)
+        return result
 
 
 class ZoneRewriter(CorridorRewriter):
@@ -209,9 +219,13 @@ class ZoneRewriter(CorridorRewriter):
     вызов по порядку (почему зона осталась шаблонной); последние тоже повторяются."""
 
     def __init__(
-        self, *plans: dict[str, float], tokens: int = 37, notes: tuple[list[str], ...] = ()
+        self,
+        *plans: dict[str, float],
+        tokens: int = 37,
+        notes: tuple[list[str], ...] = (),
+        session: AsyncSession | None = None,
     ) -> None:
-        super().__init__()
+        super().__init__(session=session)
         self.plans = plans
         self.tokens = tokens
         self.notes = notes
@@ -230,7 +244,7 @@ class ZoneRewriter(CorridorRewriter):
                 fresh = [f"{zone.name}new{index}" for index in range(count)]
                 zones[zone.name] = " ".join(fresh + words[count:])
         said = self.notes[min(len(self.seen), len(self.notes)) - 1] if self.notes else []
-        return RewriteResult(zones=zones, tokens_spent=self.tokens, notes=list(said))
+        return self.billed(RewriteResult(zones=zones, tokens_spent=self.tokens, notes=list(said)))
 
 
 class FlatRewriter:
