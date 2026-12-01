@@ -26,11 +26,20 @@ import { notify, refuse, settle } from '../notices';
 
 const ASK = 'В отказ? Лид перестанет ждать человека и в CRM не уйдёт.';
 
+/** Кто решил отказ, поставленный моделью по виду ответа (`lead_refusal.MODEL_BY` сервера). */
+export const MODEL_BY = 'модель';
+
+/** Отказ поставила модель (01.12.2026): его снимает человек — «Взять в работу» рядом со строкой. */
+export function modelRefused(reply: IncomingCard): boolean {
+  return reply.decision === 'refused' && reply.reviewed_by === MODEL_BY;
+}
+
 /** Кто и как решил лид — строкой. Одна на разбор под лентой (`ReplyDecision`) и пузырь ответа
  *  (`ThreadFeed`): «В работе» у лида в отказе было бы неправдой. */
 export function leadDecided(reply: IncomingCard): string {
   const how = reply.decision === 'refused' ? 'В отказе' : 'В работе';
-  return `${how}: ${reply.reviewed_by ?? ''}, ${formatDateTime(reply.reviewed_at)}`;
+  const who = modelRefused(reply) ? 'решила модель по ответу' : (reply.reviewed_by ?? '');
+  return `${how}: ${who}, ${formatDateTime(reply.reviewed_at)}`;
 }
 
 interface Pressed {

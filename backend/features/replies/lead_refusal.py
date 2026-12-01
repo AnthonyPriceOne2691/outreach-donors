@@ -26,6 +26,9 @@ from backend.features.core.domain import ReplyDecision, ReplyKind
 from backend.features.core.models.outreach import ReplyModel
 from backend.features.replies.repository import ReplyRepository
 
+#: Кто решил отказ, поставленный моделью (`reply_kind_pass.py`): такой отказ снимает «Взять в работу».
+MODEL_BY = "модель"
+
 
 async def refuse(
     repository: ReplyRepository, reply: ReplyModel, *, by: str, now: datetime | None = None
@@ -60,3 +63,20 @@ async def cover_earlier(session: AsyncSession, reply: ReplyModel) -> int:
         .execution_options(synchronize_session=False)
     )
     return int(getattr(covered, "rowcount", 0) or 0)
+
+
+async def lift_model_refusal(session: AsyncSession, reply: ReplyModel) -> int:
+    """Снять отказ, поставленный моделью, со всего диалога — человек берёт лид в работу.
+
+    Ошибся не человек, а модель: решение человека сильнее, и «Взять в работу» его ставит. Снимаются
+    только отказы модели (`MODEL_BY`) — отказ человека снимать нечем, как и прежде. Сколько снято."""
+    if reply.thread_id is None or reply.reviewed_by != MODEL_BY:
+        return 0
+    lifted = await session.execute(
+        update(ReplyModel)
+        .where(ReplyModel.thread_id == reply.thread_id, ReplyModel.reviewed_by == MODEL_BY)
+        .values(reviewed_by=None, reviewed_at=None, decision=None)
+        .execution_options(synchronize_session=False)
+    )
+    await session.refresh(reply)
+    return int(getattr(lifted, "rowcount", 0) or 0)

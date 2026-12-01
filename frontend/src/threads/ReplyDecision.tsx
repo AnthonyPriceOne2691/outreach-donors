@@ -13,7 +13,7 @@ import { Button, Card, Group, Stack, Text } from '@mantine/core';
 import type { IncomingCard } from '../api/types';
 import { formatDateTime } from '../format';
 import { shownAddress } from '../hostName';
-import { leadDecided, RefuseButton } from './LeadRefuse';
+import { leadDecided, modelRefused, RefuseButton } from './LeadRefuse';
 import { PriceReview, type PriceReviewProps } from './PriceReview';
 
 const when = formatDateTime;
@@ -46,6 +46,13 @@ function LeadAction({ incoming, canTake, busy, onTake, onRefuse, onSend }: LeadP
         {canTake && incoming.decision !== 'refused' ? (
           <Button variant="subtle" size="xs" loading={busy} onClick={onSend}>
             Передать в CRM ещё раз
+          </Button>
+        ) : null}
+        {/* Отказ модели снимает человек: «взять» ставит его решение (сервер снимает отказ модели
+            со всей переписки). Отказ человека снимать нечем, как и прежде. */}
+        {canTake && modelRefused(incoming) ? (
+          <Button variant="light" size="xs" loading={busy} onClick={onTake}>
+            Взять в работу
           </Button>
         ) : null}
       </Group>

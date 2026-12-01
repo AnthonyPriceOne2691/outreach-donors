@@ -253,6 +253,7 @@ async def take_lead(
     """
     repository = ReplyRepository(session)
     reply = await repository.reply(reply_id)
+    await lead_refusal.lift_model_refusal(session, reply)  # отказ модели — снимает человек
     taken_at = await repository.take_lead(reply, by=author.email)
     await session.flush()
     await lead_refusal.cover_earlier(

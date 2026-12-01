@@ -65,6 +65,7 @@ OPERATION_PROVIDERS = {
     # Переадресация в диалоге рекламодателя (`replies/redirect_ask.py`, 16.11.2026): просят ли
     # писать на другой адрес и на какой — единица токен, часть «Аутрич» потолка модели.
     "lead_redirect": UsageProvider.LLM,
+    "reply_kind": UsageProvider.LLM,  # вид ответа рекламодателя (`replies/advertiser_reply.py`)
     # Черновик ответа агентом переписки: единица — токен.
     "agent_draft": UsageProvider.LLM,
     # Вид ответа лида продаж: единица — токен.
@@ -136,6 +137,7 @@ CRAWL_OPERATIONS = frozenset({"crawl_proxy", "crawl_render"})
 OPERATION_STAGES: dict[str, Stage] = {
     "advertiser_judge": Stage.ADVERTISERS,
     "lead_redirect": Stage.ADVERTISERS,
+    "reply_kind": Stage.ADVERTISERS,
     "by_country": Stage.DONORS,
     "refdomains": Stage.DONORS,
     "serp": Stage.DONORS,
