@@ -4442,9 +4442,9 @@
       "worst": "report:277"
     },
     "scripts/eval_sales_segment.py": {
-      "lines": 452,
+      "lines": 454,
       "complexity": 9,
-      "worst": "main:419"
+      "worst": "main:421"
     },
     "scripts/eval_sales_segment_field.py": {
       "lines": 172,
@@ -4452,9 +4452,9 @@
       "worst": "scope_of:76"
     },
     "scripts/eval_sales_segment_helper.py": {
-      "lines": 428,
+      "lines": 430,
       "complexity": 6,
-      "worst": "_checked:131"
+      "worst": "_checked:132"
     },
     "scripts/eval_sales_segment_home.py": {
       "lines": 101,

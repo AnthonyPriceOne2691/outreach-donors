@@ -63,6 +63,7 @@ from backend.features.sales import segment_judge as sj
 from backend.features.sales.segment_helper import HelperClient
 from backend.features.sales.segment_judge import SegmentClient
 from scripts import eval_sales_segment as ev
+from scripts.sales_eval_ledger import offline
 
 DRAFTS = ev.DATA / "sales_segment_helper_drafts.jsonl"
 
@@ -346,6 +347,7 @@ async def _evaluate(
     args: argparse.Namespace,
     system: str | None,
 ) -> list[Drafted]:
+    offline()  # учёт резервов — в памяти: замер не пишет журнал расхода и обходится без базы
     helper, judge = HelperClient(model=args.model), SegmentClient(model=args.model)
     try:
         return await run(rows, cases, helper, judge, system=system)
