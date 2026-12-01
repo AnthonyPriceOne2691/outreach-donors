@@ -43,6 +43,9 @@ class _Llm(DomainSettings):
     # `LLM_LETTERS_MODEL` переключала и откатывала три функции разом, а замер у каждой свой.
     reply_parse_model: str = Field(default="", validation_alias="LLM_REPLY_PARSE_MODEL")
     redirect_model: str = Field(default="", validation_alias="LLM_REDIRECT_MODEL")
+    # Модель вида ответа рекламодателя (`features/replies/advertiser_reply.py`): метка и строгая
+    # форма, а не текст, — сразу шестое семейство, замер — на ответах людей рекламодателям.
+    reply_kind_model: str = Field(default="gpt-6-luna", validation_alias="LLM_REPLY_KIND_MODEL")
     # Модель агента переписки: письмо живому собеседнику, и слабая модель
     # пишет его шаблонно и путает языки — та же причина, что у уникализации.
     agent_model: str = Field(default="gpt-5", validation_alias="LLM_AGENT_MODEL")
@@ -150,6 +153,7 @@ LETTERS_MODEL: str = _s.letters_model.strip()
 #: а не импорт, — подмена модели писем в тесте или разовом запуске доезжает и до них.
 REPLY_PARSE_MODEL: str = _s.reply_parse_model.strip()
 REDIRECT_MODEL: str = _s.redirect_model.strip()
+REPLY_KIND_MODEL: str = _s.reply_kind_model.strip()
 AGENT_MODEL: str = _s.agent_model.strip()
 SALES_CLASSIFY_MODEL: str = _s.sales_classify_model.strip()
 SALES_DRAFT_MODEL: str = _s.sales_draft_model.strip()

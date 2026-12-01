@@ -111,7 +111,7 @@ def build_payload(model: str, *, text: str, subject: str) -> dict[str, Any]:
     return {"model": model, "messages": messages, "response_format": JSON_FORM, **limits}
 
 
-def _squeezed(value: str) -> str:
+def squeezed(value: str) -> str:
     """Текст для сверки цитаты: без регистра, лишних пробелов и невидимых знаков формата (Unicode Cf:
     U+200B, U+2060, U+FEFF…). Ими рассылки и службы поддержки разбивают слова, а модель их в цитату
     не переносит, и дословная цитата не совпадала (диалог рекламодателя, лог проверок 01.12.2026)."""
@@ -159,7 +159,7 @@ def judged(content: str, labels: dict[str, str], hidden: str, *, tokens: int = 0
     trouble: str | None = None
     if confidence < MIN_CONFIDENCE:
         trouble = f"модель не уверена, что просят писать туда ({round(confidence * 100)}%)"
-    elif not (isinstance(quote, str) and quote.strip() and _squeezed(quote) in _squeezed(hidden)):
+    elif not (isinstance(quote, str) and quote.strip() and squeezed(quote) in squeezed(hidden)):
         trouble = "модель не привела дословных слов ответа, где просят писать туда"
     return Asked(
         redirect=trouble is None,

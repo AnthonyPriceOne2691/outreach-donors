@@ -175,6 +175,31 @@ describe('разбор лида в отказе', () => {
     expect(screen.queryByRole('button', { name: 'В отказ' })).not.toBeInTheDocument();
   });
 
+  it('отказ модели — «решила модель», и «Взять в работу» его снимает', async () => {
+    const onTakeLead = vi.fn();
+    renderWith(
+      <ReplyDecision
+        reply={reply({ ...LEAD, reviewed_by: 'модель', reviewed_at: AT, decision: 'refused' })}
+        canReview
+        busy={false}
+        onConfirm={vi.fn()}
+        onDecline={vi.fn()}
+        refusal={null}
+        onTakeLead={onTakeLead}
+        onRefuseLead={vi.fn()}
+        onSendLead={vi.fn()}
+        onClose={null}
+      />,
+    );
+
+    expect(screen.getByText(/^В отказе: решила модель по ответу, /)).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Передать в CRM ещё раз' }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Взять в работу' }));
+    expect(onTakeLead).toHaveBeenCalledTimes(1);
+  });
+
   it('взятый — по-прежнему «В работе» и «Передать в CRM ещё раз»', () => {
     renderWith(
       <ReplyDecision

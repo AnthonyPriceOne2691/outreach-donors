@@ -64,6 +64,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from backend.config import outreach as outreach_cfg
 from backend.config import redirect as redirect_cfg
+from backend.config import reply_kind as reply_kind_cfg
 from backend.config import sales as sales_cfg
 from backend.config import sales_plan as plan_cfg
 from backend.config import storage
@@ -397,6 +398,16 @@ async def queue_autosend() -> None:
             await redirect_pass()
 
 
+async def reply_kind() -> None:
+    """Проход вида ответа рекламодателя (`workers/reply_kind_jobs.py`, 01.12.2026): рубильник
+    (`OUTREACH_ADVERTISER_REPLY_KIND`) — до импорта, выключенный проход не грузит клиента модели."""
+    if not reply_kind_cfg.ENABLED:
+        return
+    from backend.workers.reply_kind_jobs import run_pass  # noqa: PLC0415 — лениво
+
+    await run_pass()
+
+
 async def _sales_loop(interval: float, work: Pass, name: str) -> None:
     """Цикл продаж: неудачи прохода — тревога продаж, а не здоровье процесса (`sales/loops.own`).
     Память цикла — модуль продаж, лениво, первым проходом и одна на цикл: сломан его импорт —
@@ -427,6 +438,7 @@ async def _loops() -> None:
         _sales_loop(sales_cfg.AUTOBUILD_PASS_SEC, autobuild, "Автосборка очереди продаж"),
         _sales_loop(plan_cfg.PASS_SEC, plan_conveyor, "Конвейер плана работ"),
         every(outreach_cfg.AUTOSEND_PASS_SEC, queue_autosend, name="Очередь писем уходит сама"),
+        every(reply_kind_cfg.PASS_SEC, reply_kind, name="Вид ответа рекламодателя"),
     )
 
 

@@ -121,4 +121,17 @@ def test_main_runs_all_loops(monkeypatch: pytest.MonkeyPatch) -> None:
         "Автосборка очереди продаж",
         "Конвейер плана работ",
         "Очередь писем уходит сама",
+        "Вид ответа рекламодателя",
     ]
+
+
+async def test_reply_kind_pass_waits_for_its_switch(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Выключенный рубильник — проход вида ответа не грузит ни клиента модели, ни базу."""
+    monkeypatch.setattr("backend.config.reply_kind.ENABLED", False)
+
+    def boom() -> None:
+        raise AssertionError("проход вида ответа пошёл при выключенном рубильнике")
+
+    monkeypatch.setattr("backend.workers.reply_kind_jobs.run_pass", boom)
+
+    await reaper.reply_kind()
