@@ -3752,9 +3752,9 @@
       "worst": "lead_letters:22"
     },
     "backend/features/sales/reply_tier.py": {
-      "lines": 72,
+      "lines": 74,
       "complexity": 3,
-      "worst": "falls_back:37"
+      "worst": "falls_back:39"
     },
     "backend/features/sales/segment_again.py": {
       "lines": 90,

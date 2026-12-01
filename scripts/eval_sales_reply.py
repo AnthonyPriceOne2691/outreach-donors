@@ -6,7 +6,7 @@
     python scripts/eval_sales_reply.py --golden                 # внешний набор: $SALES_GOLDEN_DIR
     python scripts/eval_sales_reply.py --drop-kind wants_to_talk  # порча промпта — обязан покраснеть
     python scripts/eval_sales_reply.py --golden --services "SEO-аудит;Ссылки"  # услуги базы
-    python scripts/eval_sales_reply.py --golden --tier standard  # обычный тариф (в работе — Flex)
+    python scripts/eval_sales_reply.py --golden --tier flex  # экономный тариф (в работе — обычный)
 
 Синтетика — `scripts/data/sales_reply_synthetic.jsonl`: выдуманные ответы по
 видам, на девяти языках, с инъекцией. Настоящих писем в репозитории нет
@@ -324,7 +324,7 @@ def _args(argv: list[str]) -> argparse.Namespace:
         "--tier",
         choices=[tier.value for tier in JudgeTier],
         default=None,
-        help="тариф вызова вместо рабочего (`reply_tier.TIER`, Flex с откатом на обычный)",
+        help="тариф вызова вместо рабочего (`reply_tier.TIER`); Flex — с откатом на обычный",
     )
     parser.add_argument(
         "--services",

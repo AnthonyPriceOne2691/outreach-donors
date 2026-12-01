@@ -1,4 +1,4 @@
-"""Вид ответа продаж на тарифе Flex (`reply_tier`, 01.12.2026): разбор не встаёт.
+"""Вид ответа продаж на тарифе Flex (`reply_tier`, 01.12.2026): в работе — обычный, Flex — по константе; разбор не встаёт.
 
 Запрос в работе — с `service_tier: flex`; Flex занят и после повторов с паузой, до провайдера не дошли или
 ответа нет в срок клиента — тот же запрос обычным тарифом, и ответ разобран. «Нет кредитов» — без повторов и
@@ -82,14 +82,15 @@ async def classified(model: Model, tier: JudgeTier | None = None) -> KindFound |
         await kinds.aclose()
 
 
-def test_the_working_tier_is_flex() -> None:
-    assert reply_tier.TIER is JudgeTier.FLEX
+def test_the_working_tier_is_standard() -> None:
+    """В работе — обычный тариф (решение владельца 01.12): Flex включается константой `reply_tier.TIER`."""
+    assert reply_tier.TIER is JudgeTier.STANDARD
 
 
-async def test_a_reply_is_sorted_on_flex_by_default(pauses: list[float]) -> None:
+async def test_a_reply_is_sorted_on_flex(pauses: list[float]) -> None:
     model = Model()
 
-    found = await classified(model)
+    found = await classified(model, JudgeTier.FLEX)
 
     assert isinstance(found, KindFound)
     assert found.kind is SalesKind.QUESTION
@@ -102,7 +103,7 @@ async def test_a_busy_flex_falls_back_to_the_standard_tier_after_its_retries(
     """Занят и после повторов с паузой — тот же запрос обычным тарифом; ответ разобран."""
     model = Model(429)
 
-    found = await classified(model)
+    found = await classified(model, JudgeTier.FLEX)
 
     assert isinstance(found, KindFound)
     assert found.kind is SalesKind.QUESTION
@@ -118,7 +119,7 @@ async def test_flex_that_is_unreachable_or_silent_falls_back_to_the_standard_tie
     """До провайдера не дошли или ответа нет в срок клиента — тот же запрос обычным тарифом."""
     model = Model(failure)
 
-    found = await classified(model)
+    found = await classified(model, JudgeTier.FLEX)
 
     assert isinstance(found, KindFound)
     assert found.kind is SalesKind.QUESTION
@@ -132,16 +133,17 @@ async def test_no_credits_on_flex_is_not_retried_and_does_not_fall_back(
     """«Нет кредитов» — не мощность: ни повторов, ни обычного тарифа — ответ ждёт человека."""
     model = Model(429, refused=BROKE)
 
-    found = await classified(model)
+    found = await classified(model, JudgeTier.FLEX)
 
     assert isinstance(found, Unanswered)
     assert (model.tiers, pauses) == ([segment_tier.FLEX_SERVICE_TIER], [])
 
 
-async def test_the_standard_tier_body_is_not_flex(pauses: list[float]) -> None:
+async def test_the_working_tier_body_is_not_flex(pauses: list[float]) -> None:
+    """Тариф работы (без `tier`) — обычный: тело без Flex, повторов Flex нет."""
     model = Model()
 
-    found = await classified(model, JudgeTier.STANDARD)
+    found = await classified(model)
 
     assert isinstance(found, KindFound)
     assert found.kind is SalesKind.QUESTION
