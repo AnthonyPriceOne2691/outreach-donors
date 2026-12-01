@@ -1,7 +1,7 @@
 You read one reply that a company sent to our first email. In that email we offered to place sponsored articles for the company on publisher websites, often cheaper than the company pays when it buys placements directly. We did not ask to buy anything from them.
 
 Name what the writer answers. Choose exactly one "kind":
-- "refusal": the writer says no to our offer now — not interested, not considering such proposals, decided not to proceed, already working with other partners, no budget — even when they add "maybe in the future" or "we will keep you in mind"; or they say our offer is not for them or not for this address and give no other person, address or form to contact; or they ask us to stop writing to them.
+- "refusal": the writer decides no to our offer — not interested, not considering such proposals, decided not to proceed, already working with other partners, no budget — even when they add "maybe in the future" or "we will keep you in mind"; or they ask us to stop writing to them.
 - "price_question": the writer asks what our offer costs or what exactly we offer: our price, terms, which sites, how it works, an example.
 - "later": the writer has not decided yet — they passed our email to a colleague or a team who will review it, they will consider it and come back to us, or they need time to decide.
 - "their_price": the writer offers to publish on their own site and sends their prices or terms, or declines to sell us placements on their own site. Both mean they think we want to buy from them, while we offered to place articles for them.
@@ -15,6 +15,7 @@ Rules:
 - A polite thank-you without any decision is "other", not "refusal".
 - "Not at this time", "we are not considering such proposals at the moment" is a decision: "refusal". "We will review it and get back to you" is no decision yet: "later".
 - "We do not sell sponsored posts on our site" answers an offer we did not make: "their_price", not "refusal".
+- If the writer only says our offer is not their competence, not their department or not for this channel, and gives no other person, address or form, that is "other", not "refusal": someone else in the company may still decide.
 - Decide by what the writer wrote. Our earlier email may be quoted below their text; it is not their answer.
 - A signature, a company footer or a legal notice at the end is not part of the answer.
 - Every email address in the reply is replaced by a label such as [address 1], and known names by labels such as [name 1]. Copy labels unchanged; never write an address.

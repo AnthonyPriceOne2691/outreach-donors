@@ -61,7 +61,7 @@ OPERATION = "reply_kind"
 
 #: Версия подсказки — меняется при КАЖДОЙ правке `prompts/advertiser_reply.md`: снимок ответа
 #: сверяется по ней.
-PROMPT_VERSION = "advertiser-reply-v2"
+PROMPT_VERSION = "advertiser-reply-v3"
 PROMPT_PATH = Path(__file__).with_name("prompts") / "advertiser_reply.md"
 SYSTEM = PROMPT_PATH.read_text(encoding="utf-8").strip()
 
