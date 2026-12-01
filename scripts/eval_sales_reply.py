@@ -6,6 +6,7 @@
     python scripts/eval_sales_reply.py --golden                 # внешний набор: $SALES_GOLDEN_DIR
     python scripts/eval_sales_reply.py --drop-kind wants_to_talk  # порча промпта — обязан покраснеть
     python scripts/eval_sales_reply.py --golden --services "SEO-аудит;Ссылки"  # услуги базы
+    python scripts/eval_sales_reply.py --golden --tier flex  # экономный тариф (в работе — обычный)
 
 Синтетика — `scripts/data/sales_reply_synthetic.jsonl`: выдуманные ответы по
 видам, на девяти языках, с инъекцией. Настоящих писем в репозитории нет
@@ -68,6 +69,8 @@ from backend.features.sales.reply_kind import (
     phone_digits,
 )
 from backend.features.sales.reply_routes import NO_CALL, ROUTES, Route, decide
+from backend.features.sales.segment_tier import JudgeTier
+from scripts.sales_eval_ledger import offline
 
 DATA = Path(__file__).parent / "data"
 SYNTHETIC = DATA / "sales_reply_synthetic.jsonl"
@@ -318,6 +321,12 @@ def _args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--threshold", type=float, default=sales_cfg.REPLY_CONFIDENCE)
     parser.add_argument("--model", default=None, help="модель вместо пина LLM_SALES_CLASSIFY_MODEL")
     parser.add_argument(
+        "--tier",
+        choices=[tier.value for tier in JudgeTier],
+        default=None,
+        help="тариф вызова вместо рабочего (`reply_tier.TIER`); Flex — с откатом на обычный",
+    )
+    parser.add_argument(
         "--services",
         default=None,
         help="названия записей «услуга» базы знаний через «;» — по умолчанию выдуманные синтетики",
@@ -335,7 +344,9 @@ def known_services(raw: str | None) -> tuple[str, ...]:
 async def _evaluate(
     cases: list[dict[str, Any]], args: argparse.Namespace
 ) -> tuple[list[Result], int]:
-    kinds = KindClient(model=args.model)
+    offline()  # учёт резервов — в памяти: замер не пишет журнал расхода и обходится без базы
+    tier = None if args.tier is None else JudgeTier(args.tier)
+    kinds = KindClient(model=args.model, tier=tier)
     try:
         return await run(cases, kinds, args.threshold, known_services(args.services))
     finally:

@@ -34,6 +34,7 @@ from backend.features.sales.reply_kind import (
     parse_form,
 )
 from backend.features.sales.reply_routes import KIND_WORDS, ROUTE_WORDS, ROUTES, Route, decide
+from backend.features.sales.segment_tier import JudgeTier
 from backend.shared import queue
 from backend.workers import sales_jobs
 from sqlalchemy import select
@@ -106,7 +107,8 @@ def says(**form: Any) -> str:
 
 def client(model: Model) -> KindClient:
     http = httpx.AsyncClient(transport=httpx.MockTransport(model))
-    return KindClient(http, model="gpt-5", api_key=KEY)
+    # Обычный тариф: эти тесты — о разборе и повторах `post_chat`; Flex — `test_sales_reply_kind_flex.py`.
+    return KindClient(http, model="gpt-5", api_key=KEY, tier=JudgeTier.STANDARD)
 
 
 class Handover:
@@ -427,7 +429,11 @@ async def test_a7_network_failure_is_not_a_kind_either(session: AsyncSession) ->
         raise httpx.ConnectError("connection refused", request=request)
 
     reply = await _sales_reply(session, "Сколько стоит аудит?")
-    kinds = KindClient(httpx.AsyncClient(transport=httpx.MockTransport(broken)), api_key=KEY)
+    kinds = KindClient(
+        httpx.AsyncClient(transport=httpx.MockTransport(broken)),
+        api_key=KEY,
+        tier=JudgeTier.STANDARD,
+    )
 
     handled = await SalesReplies(session, kinds).handle(reply.id)
     await kinds.aclose()
@@ -478,7 +484,9 @@ async def test_a7_key_missing_is_a_permanent_refusal_without_a_request(
 ) -> None:
     model = Model(says(kind="question", confidence=0.9, quote="x"))
     reply = await _sales_reply(session, "Сколько стоит аудит?")
-    kinds = KindClient(httpx.AsyncClient(transport=httpx.MockTransport(model)), api_key="")
+    kinds = KindClient(
+        httpx.AsyncClient(transport=httpx.MockTransport(model)), api_key="", tier=JudgeTier.STANDARD
+    )
 
     handled = await SalesReplies(session, kinds).handle(reply.id)
     await kinds.aclose()

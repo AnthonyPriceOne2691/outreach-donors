@@ -108,6 +108,7 @@ from scripts.eval_sales_segment_report import CHECKS, Gates, closed, print_total
 from scripts.eval_sales_segment_sets import WANTED, SetError, export_to, load
 from scripts.eval_sales_segment_sets import golden as golden_set
 from scripts.eval_sales_segment_stats import paired
+from scripts.sales_eval_ledger import offline
 
 #: Что eval отдаёт наружу (eval помощника описания и тесты): наборы и метрики живут соседними
 #: модулями, имена — и отсюда, как до разреза.
@@ -313,6 +314,7 @@ def _args(argv: list[str]) -> argparse.Namespace:
 async def _evaluate(
     cases: list[dict[str, Any]], args: argparse.Namespace, system: str | None, letters: str | None
 ) -> tuple[list[Result], dict[str, dict[str, Any]]]:
+    offline()  # учёт резервов — в памяти: замер не пишет журнал расхода и обходится без базы
     client = SegmentClient(model=args.model)
     try:
         return await judged(
