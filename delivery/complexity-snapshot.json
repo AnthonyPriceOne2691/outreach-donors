@@ -2827,7 +2827,7 @@
       "worst": "_multipart:142"
     },
     "backend/features/replies/html_text.py": {
-      "lines": 228,
+      "lines": 229,
       "complexity": 9,
       "worst": "text_from_html:175"
     },
