@@ -3737,9 +3737,9 @@
       "worst": "_refused:153"
     },
     "backend/features/sales/reply_kind.py": {
-      "lines": 486,
+      "lines": 500,
       "complexity": 9,
-      "worst": "temper:296"
+      "worst": "temper:298"
     },
     "backend/features/sales/reply_routes.py": {
       "lines": 132,
@@ -3750,6 +3750,11 @@
       "lines": 42,
       "complexity": 3,
       "worst": "lead_letters:22"
+    },
+    "backend/features/sales/reply_tier.py": {
+      "lines": 72,
+      "complexity": 3,
+      "worst": "falls_back:37"
     },
     "backend/features/sales/segment_again.py": {
       "lines": 90,
@@ -4432,9 +4437,9 @@
       "worst": "report:323"
     },
     "scripts/eval_sales_reply.py": {
-      "lines": 367,
+      "lines": 378,
       "complexity": 20,
-      "worst": "report:274"
+      "worst": "report:277"
     },
     "scripts/eval_sales_segment.py": {
       "lines": 452,
@@ -4500,6 +4505,11 @@
       "lines": 186,
       "complexity": 8,
       "worst": "tracked_text_files:70"
+    },
+    "scripts/sales_eval_ledger.py": {
+      "lines": 43,
+      "complexity": 1,
+      "worst": "offline:38"
     },
     "scripts/sales_injection_canary.py": {
       "lines": 223,

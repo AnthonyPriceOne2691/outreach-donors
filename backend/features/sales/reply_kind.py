@@ -33,9 +33,8 @@
 **Модель видит письмо с подписью, без цитаты** (`own_words`): номер часто только в подписи, а
 общий разбор (`quoting.written_by_hand`) подпись после «-- » отрезает.
 
-**Сбой разбора — `parse_failed`, а не догадка.** Отказ модели (сеть, 429
-после повторов, ключ) — не вид вовсе (`Unanswered`): ответ ждёт человека
-с причиной, и следующая попытка разберёт его заново.
+**Сбой разбора — `parse_failed`, а не догадка.** Отказ модели (сеть, 429 после повторов, ключ) —
+не вид (`Unanswered`): ответ ждёт человека с причиной, следующая попытка разберёт его заново.
 """
 
 from __future__ import annotations
@@ -51,16 +50,19 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+import httpx
+
 from backend.config import llm as llm_cfg
 from backend.features.letters import masking
 from backend.features.replies.inbound import MAX_TEXT_CHARS
 from backend.features.replies.quoting import quote_starts_at
+from backend.features.sales import reply_tier
+from backend.features.sales.segment_tier import JudgeTier
 from backend.shared.llm import (
     ModelClient,
     Refusal,
     content_of,
     is_reasoning,
-    post_chat,
     reasoning_effort,
     tokens_of,
 )
@@ -427,7 +429,18 @@ def _verbatim(value: str | None, text: str, labels: dict[str, str]) -> str | Non
 
 
 class KindClient(ModelClient):
-    """Вызов модели вида ответа продаж. Считает токены — это расход на ответ."""
+    """Вызов модели вида ответа продаж: токены — расход на ответ, тариф — `reply_tier`."""
+
+    def __init__(
+        self,
+        client: httpx.AsyncClient | None = None,
+        *,
+        model: str | None = None,
+        api_key: str | None = None,
+        tier: JudgeTier | None = None,
+    ) -> None:
+        super().__init__(client, model=model, api_key=api_key)
+        self._tier = reply_tier.TIER if tier is None else tier
 
     def _default_model(self) -> str:
         return llm_cfg.SALES_CLASSIFY_MODEL
@@ -444,10 +457,11 @@ class KindClient(ModelClient):
         if masking.leaked(hidden.text) is not None:
             logger.error("%s: адрес остался после маскирования — запрос не отправлен", TOPIC)
             return Unanswered("маскирование не сработало — запрос не отправлен", permanent=True)
-        body = await post_chat(
+        body = await reply_tier.asked(
             self._http,
             api_key=self._api_key,
             payload=build_payload(self._model, user=hidden.text),
+            tier=self._tier,
             topic=TOPIC,
             operation=OPERATION,
         )

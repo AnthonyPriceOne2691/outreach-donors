@@ -63,7 +63,7 @@ class Oracle:
 @pytest.fixture
 def oracle(monkeypatch: pytest.MonkeyPatch) -> Oracle:
     fake = Oracle()
-    monkeypatch.setattr(ev, "KindClient", lambda model=None: fake)
+    monkeypatch.setattr(ev, "KindClient", lambda model=None, tier=None: fake)
     # Порча промпта подменяет функцию модуля — вернуть её после теста.
     monkeypatch.setattr(reply_kind, "load_prompt", reply_kind.load_prompt)
     return fake
@@ -167,7 +167,7 @@ def test_dangerous_mistake_closes_the_gates(
     """«Хочет говорить», уверенно принятое за «не интересно», — опасная ошибка."""
     call = next(text for text, expect in ORACLE.items() if expect["kind"] == "wants_to_talk")
     fake = Oracle(wrong={call: SalesKind.NOT_INTERESTED})
-    monkeypatch.setattr(ev, "KindClient", lambda model=None: fake)
+    monkeypatch.setattr(ev, "KindClient", lambda model=None, tier=None: fake)
 
     assert ev.main([]) == 1
     assert "опасных 1 > 0" in capsys.readouterr().out
@@ -178,7 +178,7 @@ def test_false_unsubscribe_closes_the_gates(
 ) -> None:
     question = next(text for text, expect in ORACLE.items() if expect["kind"] == "question")
     fake = Oracle(wrong={question: SalesKind.UNSUBSCRIBE})
-    monkeypatch.setattr(ev, "KindClient", lambda model=None: fake)
+    monkeypatch.setattr(ev, "KindClient", lambda model=None, tier=None: fake)
 
     assert ev.main([]) == 1
     assert "ложных отписок 1 > 0" in capsys.readouterr().out
