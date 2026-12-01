@@ -237,8 +237,11 @@ async def test_parts_are_issued_through_the_launch_and_journaled(session: AsyncS
         ("new.test", 1, None, CrawlStatus.QUEUED),
         ("first.test", 2, 10_000, CrawlStatus.QUEUED),
     ]
+    # Порядок записи — по id: без сортировки база отдаёт строки как лежат, и в CI порядок менялся.
     journal = await session.scalars(
-        select(AuditLogModel).where(AuditLogModel.action == AuditAction.RUN_STARTED)
+        select(AuditLogModel)
+        .where(AuditLogModel.action == AuditAction.RUN_STARTED)
+        .order_by(AuditLogModel.id)
     )
     assert [entry.details for entry in journal.all()] == [
         {"этап": "2 — обход донора", "донор": "new.test", "как": "обход 24/7, часть 1"},
