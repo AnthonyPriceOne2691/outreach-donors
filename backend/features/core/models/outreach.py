@@ -314,6 +314,8 @@ class MessageModel(TimestampedMixin, Base):
         Index("idx_messages_sender_sent_at", "sender_id", "sent_at"),
         Index("idx_messages_thread_id", "thread_id"),
         Index("idx_messages_answers_reply_id", "answers_reply_id"),
+        # Воронка рекламодателей спрашивает письма каждого домена (лог проверок 01.12.2026).
+        Index("idx_messages_domain_id", "domain_id"),
         # Запасная привязка ответа ищет письмо по идентификатору из его
         # заголовков; уникальность — чтобы ответ не нашёл двух писем сразу.
         Index("uq_messages_internet_message_id", "internet_message_id", unique=True),

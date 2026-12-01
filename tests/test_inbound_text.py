@@ -18,7 +18,7 @@ from backend.features.replies import attachments as files_policy
 from backend.features.replies.charsets import decode, decode_fields
 from backend.features.replies.classify import classify
 from backend.features.replies.form_data import FormError, read_form
-from backend.features.replies.html_text import text_from_html
+from backend.features.replies.html_text import looks_like_markup, readable, text_from_html
 from backend.features.replies.inbound import Attachment, storable
 from backend.features.replies.mime import (
     KEPT_HEADERS,
@@ -603,3 +603,47 @@ def test_download_headers_never_let_the_file_render() -> None:
     assert download_headers('say "hi".pdf', 1)["Content-Disposition"].startswith(
         'attachment; filename="say _hi_.pdf";'
     )
+
+
+#: «Текстовая» часть, как её шлёт служба поддержки (лог проверок 01.12.2026, ответ Zendesk): стили и
+#: таблицы прямо в тексте, а написанное человеком — между ними.
+SUPPORT_TEXT = (
+    "##- Escriba su respuesta por encima de esta línea -## "
+    ".mx-auto { margin-left: auto; margin-right: auto} .block { display: block} "
+    ".flex { display: flex} .items-center { align-items: center} "
+    '<table class="zd-liquid-comment" width="100%"><tr><td style="padding: 15px 0;">'
+    '<p style="font-size: 15px; margin: 0;"><strong>Alex</strong> (Shop)</p>'
+    '<p style="font-size: 13px;">Tu ticket (25152669) ha sido actualizado.</p></td></tr></table>'
+)
+
+
+class TestMarkupInTheTextPart:
+    """Служба поддержки кладёт HTML со стилями в «текстовую» часть: человек видел теги и правила
+    CSS вместо ответа. Такой текст читается как HTML; обычный текст — как есть."""
+
+    def test_markup_and_styles_become_plain_text(self) -> None:
+        shown = readable(SUPPORT_TEXT)
+
+        assert "Tu ticket (25152669) ha sido actualizado." in shown
+        assert "Alex" in shown
+        assert "{" not in shown
+        assert "<" not in shown
+
+    def test_the_html_part_is_preferred_when_the_text_part_is_markup(self) -> None:
+        incoming = from_form(
+            {"from": "help@shop.test", "text": SUPPORT_TEXT, "html": "<p>We will reply soon.</p>"}
+        )
+
+        assert incoming.text == "We will reply soon."
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Our price is $90 {including VAT: yes}.",
+            "Hi <b>Alex</b>, thanks! Price is 90 EUR.",
+            "Hello,\n\nPlease send the article.\n\nBest, Anna",
+        ],
+    )
+    def test_plain_text_stays_as_it_is(self, text: str) -> None:
+        assert not looks_like_markup(text)
+        assert readable(text) == text

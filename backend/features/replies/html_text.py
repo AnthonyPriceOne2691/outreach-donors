@@ -196,3 +196,33 @@ def text_from_html(html: str, *, limit: int = 1_000_000) -> str:
         stack.append((node, True))
         stack.extend((child, False) for child in reversed(list(node.iter(include_text=True))))
     return walk.lines.rendered()
+
+
+#: Разметка в «текстовой» части письма: службы поддержки (Zendesk и др.) кладут туда HTML со
+#: стилями — человек видел теги и правила CSS вместо ответа (лог проверок 01.12.2026).
+_MARKUP = re.compile(
+    r"<(?:table|tr|td|div|p|span|br|style|body|html|font|strong|img|a)\b[^>]*>", re.IGNORECASE
+)
+#: Правило стилей, оставшееся текстом вне `<style>`: «.mx-auto { margin-left: auto }».
+_CSS_RULE = re.compile(r"[^{}\n]{1,200}\{[^{}]*:[^{}]*\}")
+#: Сколько признаков — уже разметка: одиночный «<b>» или фигурная скобка в ответе — ещё текст.
+MARKUP_SIGNS = 3
+_SCAN = 20_000
+
+
+def looks_like_markup(text: str) -> bool:
+    """Текстовая часть — на деле HTML или CSS: тегов или правил стилей не меньше `MARKUP_SIGNS`."""
+    head = text[:_SCAN]
+    if len(_MARKUP.findall(head)) >= MARKUP_SIGNS:
+        return True
+    # Без «{» правил стилей нет: длинная строка без скобок (base64 в тексте) не гоняет их поиск.
+    return "{" in head and len(_CSS_RULE.findall(head)) >= MARKUP_SIGNS
+
+
+def readable(text: str, *, limit: int = 1_000_000) -> str:
+    """Текст ответа для человека и разбора: разметка в «текстовой» части — текстом без тегов и
+    правил стилей; обычный текст — как есть. Тем же путём показываются и ответы, принятые до
+    правки: в базе лежит их «текстовая» часть."""
+    if not looks_like_markup(text):
+        return text
+    return _CSS_RULE.sub(" ", text_from_html(text, limit=limit)).strip()

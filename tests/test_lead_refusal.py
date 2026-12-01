@@ -10,6 +10,8 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
+from datetime import timedelta
 from typing import Any
 
 import pytest
@@ -50,6 +52,69 @@ async def _refusal(session: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> Re
     reply = await session.get(ReplyModel, got.reply_id)
     assert reply is not None
     return reply
+
+
+async def _two_answers(
+    session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> tuple[ReplyModel, ReplyModel]:
+    """Собеседник написал дважды в одну переписку: оба ответа — лиды, оба ждут человека."""
+    monkeypatch.setattr(outreach_cfg, "INBOUND_SECRET", SECRET)
+    letter = await sent_offer(session)
+    first = await Inbox(session, now=NOW).accept(answer_to(letter, "Who are you, exactly?"))
+    later = replace(answer_to(letter, REFUSAL), message_id="<in-2@brand.test>")
+    second = await Inbox(session, now=NOW + timedelta(hours=1)).accept(later)
+    await session.commit()
+    replies = [await session.get(ReplyModel, got.reply_id) for got in (first, second)]
+    assert all(reply is not None for reply in replies)
+    return replies[0], replies[1]  # type: ignore[return-value]
+
+
+@pytest.mark.usefixtures("filled_legal", "hook")
+class TestTheWholeConversation:
+    """Решают переписку, а не письмо (лог проверок 01.12.2026): «В отказ» по последнему ответу
+    оставлял ранний ждать человека, и диалог оставался «лид — ждёт человека»."""
+
+    async def test_refusing_the_last_answer_refuses_the_earlier_one_too(
+        self,
+        client: AsyncClient,
+        token: str,
+        session: AsyncSession,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        first, last = await _two_answers(session, monkeypatch)
+        first_id, last_id, thread_id = first.id, last.id, last.thread_id
+
+        refused = await client.post(f"/api/replies/{last_id}/lead/refuse", headers=bearer(token))
+
+        assert refused.status_code == 200, refused.text
+        session.expire_all()
+        earlier = await session.get(ReplyModel, first_id)
+        assert earlier is not None
+        assert (earlier.decision, earlier.reviewed_by) == (ReplyDecision.REFUSED, "анна@site.com")
+        thread = await client.get(f"/api/threads/{thread_id}", headers=bearer(token))
+        assert thread.json()["card"]["state"] == "lead_refused"
+
+    async def test_taking_the_last_answer_takes_the_earlier_one_once(
+        self,
+        client: AsyncClient,
+        token: str,
+        session: AsyncSession,
+        queue: FakeQueue,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        first, last = await _two_answers(session, monkeypatch)
+        first_id, last_id, thread_id = first.id, last.id, last.thread_id
+
+        taken = await client.post(f"/api/replies/{last_id}/lead", headers=bearer(token))
+
+        assert taken.status_code == 200, taken.text
+        session.expire_all()
+        earlier = await session.get(ReplyModel, first_id)
+        assert earlier is not None
+        assert (earlier.reviewed_by, earlier.decision) == ("анна@site.com", None)
+        assert len(queue.kwargs) == 1, "в CRM уходит один лид — тот, что взяли кнопкой"
+        thread = await client.get(f"/api/threads/{thread_id}", headers=bearer(token))
+        assert thread.json()["card"]["state"] == "lead_taken"
 
 
 @pytest.mark.usefixtures("filled_legal", "hook")

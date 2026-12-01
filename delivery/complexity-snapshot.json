@@ -397,9 +397,9 @@
       "worst": "_ascii_name:28"
     },
     "backend/api/replies/routes.py": {
-      "lines": 423,
+      "lines": 429,
       "complexity": 7,
-      "worst": "review:332"
+      "worst": "review:338"
     },
     "backend/api/replies/schemas.py": {
       "lines": 184,
@@ -702,9 +702,9 @@
       "worst": "redraft:189"
     },
     "backend/api/threads/schemas.py": {
-      "lines": 499,
+      "lines": 500,
       "complexity": 10,
-      "worst": "of:365"
+      "worst": "of:366"
     },
     "backend/api/topics/__init__.py": {
       "lines": 1,
@@ -1497,7 +1497,7 @@
       "worst": "—"
     },
     "backend/features/core/models/outreach.py": {
-      "lines": 475,
+      "lines": 477,
       "complexity": 0,
       "worst": "—"
     },
@@ -2827,7 +2827,7 @@
       "worst": "_multipart:142"
     },
     "backend/features/replies/html_text.py": {
-      "lines": 199,
+      "lines": 229,
       "complexity": 9,
       "worst": "text_from_html:175"
     },
@@ -2847,14 +2847,14 @@
       "worst": "held:145"
     },
     "backend/features/replies/lead_refusal.py": {
-      "lines": 32,
-      "complexity": 2,
-      "worst": "refuse:22"
+      "lines": 63,
+      "complexity": 4,
+      "worst": "cover_earlier:42"
     },
     "backend/features/replies/mime.py": {
-      "lines": 430,
+      "lines": 432,
       "complexity": 10,
-      "worst": "from_form:357"
+      "worst": "from_form:359"
     },
     "backend/features/replies/money.py": {
       "lines": 342,
@@ -2907,9 +2907,9 @@
       "worst": "sort_out:160"
     },
     "backend/features/replies/redirect_ask.py": {
-      "lines": 193,
+      "lines": 198,
       "complexity": 11,
-      "worst": "judged:135"
+      "worst": "judged:140"
     },
     "backend/features/replies/redirect_shown.py": {
       "lines": 171,

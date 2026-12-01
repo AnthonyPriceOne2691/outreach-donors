@@ -32,6 +32,7 @@ from backend.features.outreach.threads import (
     review_of,
     superseded_by,
 )
+from backend.features.replies.html_text import readable
 from backend.features.replies.quoting import written_by_hand
 from backend.features.replies.redirect_shown import Kind as RedirectKind
 from backend.features.replies.redirect_shown import Shown
@@ -370,8 +371,7 @@ class IncomingCard(BaseModel):
         thread_replies: Sequence[ReplyModel] = (),
         recheck: Recheck | None = None,
     ) -> IncomingCard:
-        """`thread_replies` — ответы той же переписки: по ним видно, перекрыт ли этот.
-        `recheck` — перезапрос цены в переписке: когда ушёл и прежняя цена донора."""
+        """`thread_replies` — ответы переписки (перекрыт ли этот); `recheck` — перезапрос цены."""
         lead = stage is Stage.ADVERTISERS and reply.kind is ReplyKind.HUMAN
         # У лида нечего разбирать: форма цены для него — отказ (`review_of`).
         review = review_of(reply, stage)
@@ -381,12 +381,13 @@ class IncomingCard(BaseModel):
             and recheck is not None
             and recheck_unpriced(reply, recheck.asked_at)
         )
+        body = readable(reply.raw_body)  # разметка в «текстовой» части — текстом (лог 01.12.2026)
         return cls(
             id=reply.id,
             kind=reply.kind,
             kind_reason=reply.kind_reason,
-            raw_body=reply.raw_body,
-            fresh_body=written_by_hand(reply.raw_body),
+            raw_body=body,
+            fresh_body=written_by_hand(body),
             received_at=reply.created_at,
             from_email=reply.from_email,
             subject=reply.subject,

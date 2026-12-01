@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -111,7 +112,11 @@ def build_payload(model: str, *, text: str, subject: str) -> dict[str, Any]:
 
 
 def _squeezed(value: str) -> str:
-    return " ".join(value.lower().split())
+    """Текст для сверки цитаты: без регистра, лишних пробелов и невидимых знаков формата (Unicode Cf:
+    U+200B, U+2060, U+FEFF…). Ими рассылки и службы поддержки разбивают слова, а модель их в цитату
+    не переносит, и дословная цитата не совпадала (диалог рекламодателя, лог проверок 01.12.2026)."""
+    visible = "".join(char for char in value if unicodedata.category(char) != "Cf")
+    return " ".join(visible.lower().split())
 
 
 def _confidence(raw: Any) -> float:
