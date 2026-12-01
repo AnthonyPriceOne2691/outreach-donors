@@ -92,9 +92,10 @@ class Asked:
     snapshot: dict[str, Any] = field(default_factory=dict)
 
 
-def build_payload(model: str, *, text: str, subject: str) -> dict[str, Any]:
+def build_payload(model: str, *, text: str, subject: str, system: str = SYSTEM) -> dict[str, Any]:
     """Тело запроса: ответ обёрнут и подписан как данные — как у разбора ответов; потолок вывода
-    и температура — по семейству модели, тем же правилом (`llm.is_reasoning`)."""
+    и температура — по семейству модели, тем же правилом (`llm.is_reasoning`). `system` — своя
+    подсказка у вида ответа рекламодателя (`advertiser_reply.py`): запрос тот же."""
     framed = f"Subject: {subject}\n<<<EMAIL\n{text}\nEMAIL>>>"
     limits: dict[str, Any] = (
         {
@@ -105,7 +106,7 @@ def build_payload(model: str, *, text: str, subject: str) -> dict[str, Any]:
         else {"max_tokens": TOKENS_PLAIN, "temperature": 0}
     )
     messages = [
-        {"role": "system", "content": SYSTEM},
+        {"role": "system", "content": system},
         {"role": "user", "content": f"{DATA_NOTE}\n{framed}"},
     ]
     return {"model": model, "messages": messages, "response_format": JSON_FORM, **limits}
@@ -170,7 +171,47 @@ def judged(content: str, labels: dict[str, str], hidden: str, *, tokens: int = 0
     )
 
 
-class RedirectClient(ModelClient):
+@dataclass(frozen=True, slots=True)
+class Masked:
+    """Ответ модели на замаскированный текст: что она видела и что ответила. Ответа нет — почему."""
+
+    hidden: str = ""
+    labels: dict[str, str] = field(default_factory=dict)
+    body: dict[str, Any] | None = None
+    trouble: str | None = None
+    #: Модель не ответила (сеть, провайдер): спросить снова позже.
+    retry: bool = False
+
+
+class MaskedClient(ModelClient):
+    """Вопрос модели о тексте ответа под масками — общий путь переадресации и вида ответа
+    рекламодателя (`advertiser_reply.py`): маскирование, проверка утечки, запрос, отказ провайдера."""
+
+    async def _masked(
+        self,
+        text: str,
+        *,
+        subject: str,
+        names: Sequence[str],
+        system: str,
+        topic: str,
+        operation: str,
+    ) -> Masked:
+        masker = masking.Masker([name for name in names if name])
+        hidden, heading = masker(text[:MAX_CHARS]), masker(subject)
+        if any(masking.leaked(part, names=names) for part in (hidden, heading)):
+            logger.error("%s: %s", topic, LEAKED)
+            return Masked(trouble=LEAKED)
+        payload = build_payload(self._model, text=hidden, subject=heading, system=system)
+        body = await post_chat(
+            self._http, api_key=self._api_key, payload=payload, topic=topic, operation=operation
+        )
+        if isinstance(body, Refusal):
+            return Masked(trouble=str(body), retry=True)
+        return Masked(hidden=hidden, labels=masker.labels, body=body)
+
+
+class RedirectClient(MaskedClient):
     """Клиент переадресации: ключ — общий (`ModelClient`), модель — своя (`LLM_REDIRECT_MODEL`)."""
 
     def _default_model(self) -> str:
@@ -183,15 +224,12 @@ class RedirectClient(ModelClient):
         имена, которые модель не видит: наше в подписи письма и отправителя из «От кого»."""
         if not self._api_key:
             return Asked(redirect=False, trouble=NO_KEY, retry=True)
-        masker = masking.Masker([name for name in names if name])
-        hidden, topic = masker(text[:MAX_CHARS]), masker(subject)
-        if any(masking.leaked(part, names=names) for part in (hidden, topic)):
-            logger.error("%s: %s", TOPIC, LEAKED)
-            return Asked(redirect=False, trouble=LEAKED)
-        payload = build_payload(self._model, text=hidden, subject=topic)
-        body = await post_chat(
-            self._http, api_key=self._api_key, payload=payload, topic=TOPIC, operation=OPERATION
+        asked = await self._masked(
+            text, subject=subject, names=names, system=SYSTEM, topic=TOPIC, operation=OPERATION
         )
-        if isinstance(body, Refusal):
-            return Asked(redirect=False, trouble=str(body), retry=True)
-        return judged(content_of(body, topic=TOPIC), masker.labels, hidden, tokens=tokens_of(body))
+        if asked.body is None:
+            return Asked(redirect=False, trouble=asked.trouble, retry=asked.retry)
+        body = asked.body
+        return judged(
+            content_of(body, topic=TOPIC), asked.labels, asked.hidden, tokens=tokens_of(body)
+        )

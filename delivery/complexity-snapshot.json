@@ -2772,9 +2772,9 @@
       "worst": "—"
     },
     "backend/features/replies/advertiser_reply.py": {
-      "lines": 199,
+      "lines": 174,
       "complexity": 13,
-      "worst": "judged:133"
+      "worst": "judged:112"
     },
     "backend/features/replies/attachment_formats.py": {
       "lines": 482,
@@ -2917,9 +2917,9 @@
       "worst": "sort_out:160"
     },
     "backend/features/replies/redirect_ask.py": {
-      "lines": 198,
+      "lines": 236,
       "complexity": 11,
-      "worst": "judged:140"
+      "worst": "judged:141"
     },
     "backend/features/replies/redirect_shown.py": {
       "lines": 171,
