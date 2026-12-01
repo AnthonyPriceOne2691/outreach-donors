@@ -65,8 +65,7 @@ OPERATION_PROVIDERS = {
     # Переадресация в диалоге рекламодателя (`replies/redirect_ask.py`, 16.11.2026): просят ли
     # писать на другой адрес и на какой — единица токен, часть «Аутрич» потолка модели.
     "lead_redirect": UsageProvider.LLM,
-    # Вид ответа рекламодателя (`replies/advertiser_reply.py`, 01.12.2026): единица — токен.
-    "reply_kind": UsageProvider.LLM,
+    "reply_kind": UsageProvider.LLM,  # вид ответа рекламодателя (`replies/advertiser_reply.py`)
     # Черновик ответа агентом переписки: единица — токен.
     "agent_draft": UsageProvider.LLM,
     # Вид ответа лида продаж: единица — токен.

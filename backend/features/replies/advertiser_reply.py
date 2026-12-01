@@ -135,9 +135,10 @@ def judged(content: str, hidden: str, *, model: str, tokens: int = 0) -> Read:
     try:
         form = json.loads(content)
     except ValueError:
-        form = None
-    if not isinstance(form, dict):
         logger.warning("%s: ответ модели не JSON: %s", TOPIC, content[:200])
+        return Read(trouble=UNREADABLE, tokens=tokens)
+    if not isinstance(form, dict):
+        logger.warning("%s: ответ модели не объект JSON: %s", TOPIC, content[:200])
         return Read(trouble=UNREADABLE, tokens=tokens)
     raw_kind = str(form.get("kind") or "").strip()
     snapshot: dict[str, Any] = {"kind": raw_kind, "confidence": form.get("confidence")} | {

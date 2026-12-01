@@ -397,9 +397,9 @@
       "worst": "_ascii_name:28"
     },
     "backend/api/replies/routes.py": {
-      "lines": 429,
+      "lines": 430,
       "complexity": 7,
-      "worst": "review:338"
+      "worst": "review:339"
     },
     "backend/api/replies/schemas.py": {
       "lines": 184,
@@ -1012,9 +1012,9 @@
       "worst": "—"
     },
     "backend/config/llm.py": {
-      "lines": 184,
+      "lines": 188,
       "complexity": 2,
-      "worst": "_unset_if_empty:118"
+      "worst": "_unset_if_empty:121"
     },
     "backend/config/observability.py": {
       "lines": 26,
@@ -1028,6 +1028,11 @@
     },
     "backend/config/redirect.py": {
       "lines": 39,
+      "complexity": 0,
+      "worst": "—"
+    },
+    "backend/config/reply_kind.py": {
+      "lines": 48,
       "complexity": 0,
       "worst": "—"
     },
@@ -1522,9 +1527,9 @@
       "worst": "check_connected:131"
     },
     "backend/features/core/usage.py": {
-      "lines": 498,
+      "lines": 500,
       "complexity": 8,
-      "worst": "ensure_llm_within_cap:350"
+      "worst": "ensure_llm_within_cap:352"
     },
     "backend/features/core/usage_holds.py": {
       "lines": 234,
@@ -2766,6 +2771,11 @@
       "complexity": 0,
       "worst": "—"
     },
+    "backend/features/replies/advertiser_reply.py": {
+      "lines": 199,
+      "complexity": 13,
+      "worst": "judged:133"
+    },
     "backend/features/replies/attachment_formats.py": {
       "lines": 482,
       "complexity": 7,
@@ -2847,9 +2857,9 @@
       "worst": "held:145"
     },
     "backend/features/replies/lead_refusal.py": {
-      "lines": 63,
+      "lines": 83,
       "complexity": 4,
-      "worst": "cover_earlier:42"
+      "worst": "cover_earlier:45"
     },
     "backend/features/replies/mime.py": {
       "lines": 432,
@@ -2920,6 +2930,11 @@
       "lines": 131,
       "complexity": 6,
       "worst": "candidates:51"
+    },
+    "backend/features/replies/reply_kind_pass.py": {
+      "lines": 172,
+      "complexity": 7,
+      "worst": "_one:129"
     },
     "backend/features/replies/repository.py": {
       "lines": 500,
@@ -4362,14 +4377,19 @@
       "worst": "main:52"
     },
     "backend/workers/reaper.py": {
-      "lines": 441,
+      "lines": 453,
       "complexity": 4,
-      "worst": "_told:280"
+      "worst": "_told:281"
     },
     "backend/workers/redirect_jobs.py": {
       "lines": 58,
       "complexity": 5,
       "worst": "redirect_pass:36"
+    },
+    "backend/workers/reply_kind_jobs.py": {
+      "lines": 52,
+      "complexity": 3,
+      "worst": "run_pass:24"
     },
     "backend/workers/run_job.py": {
       "lines": 184,
