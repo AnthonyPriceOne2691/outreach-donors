@@ -59,10 +59,12 @@ from backend.features.core.models.outreach import (
 from backend.features.letters.chain import (
     ANSWER_STEP,
     CHAINABLE,
+    CLARIFY_STEP,
     FIRST_STEP,
     MAX_STEPS,
     RECHECK_STEP,
     REDIRECT_STEP,
+    REMINDER_STEP,
     kind_of,
 )
 from backend.features.outreach import health, limits
@@ -330,6 +332,8 @@ def _own_path_only(message: MessageModel) -> str:
         path = "кнопкой «Перезапросить цену» — с ящика переписки и веткой к письму донора"
     elif message.step == REDIRECT_STEP:
         path = "проходом переадресации — с ящика переписки, в рабочие часы получателя"
+    elif message.step in (CLARIFY_STEP, REMINDER_STEP):
+        path = "проходом писем лиду — с ящика переписки, веткой к ответу лида, в его рабочие часы"
     elif message.step >= ANSWER_STEP:
         path = "из карточки переписки — с её ящика и веткой к письму собеседника"
     else:

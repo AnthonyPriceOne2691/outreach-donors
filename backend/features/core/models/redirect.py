@@ -15,11 +15,11 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import DateTime
 
-from backend.features.core.models._mixins import TimestampedMixin
+from backend.features.core.models._mixins import ReplyRowMixin, TimestampedMixin
 from backend.shared.database.base import Base
 
 
-class LeadRedirectModel(TimestampedMixin, Base):
+class LeadRedirectModel(TimestampedMixin, ReplyRowMixin, Base):
     """Решение по одному ответу рекламодателя: просят ли писать на другой адрес — и что сделано.
 
     Состояние (`replies/lead_redirect.State`): `pending` — ждёт прохода (модель не спрошена или
@@ -30,12 +30,6 @@ class LeadRedirectModel(TimestampedMixin, Base):
     __tablename__ = "lead_redirects"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    reply_id: Mapped[int] = mapped_column(
-        ForeignKey("replies.id", ondelete="CASCADE"), nullable=False, unique=True
-    )
-    thread_id: Mapped[int] = mapped_column(
-        ForeignKey("threads.id", ondelete="CASCADE"), nullable=False
-    )
     state: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
     #: Адрес, который выбрала модель меткой, — дословно из ответа. Пусто — не выбран.
     address: Mapped[str | None] = mapped_column(String(255), nullable=True)
