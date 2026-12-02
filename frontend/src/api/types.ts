@@ -5,6 +5,7 @@ import type { QueueAutosend } from './autosend';
 import type { ContactStatus } from './contactStatus';
 import type { PriceDetails, PriceFacets, RowPrice } from './donorPrice';
 import type { ForecastLimits } from './forecastLimits';
+import type { LeadLetterCard } from './leadLetterTypes';
 import type { PriceOrigin, PriceRefusal } from './manualPrice';
 import type { Offer } from './offers';
 import type { SamePrice } from './priceRecheck';
@@ -150,6 +151,8 @@ export interface ThreadCard {
   price_grey: string | null;
   currency: string | null;
   redirect?: RedirectCard | null;
+  /** Письмо лиду без человека: уточнение или таймер. Пусто — лид не парковали. */
+  lead_letter?: LeadLetterCard | null;
 }
 
 export type MessageStatus = 'queued' | 'sending' | 'sent' | 'delivered' | 'bounced' | 'stopped';

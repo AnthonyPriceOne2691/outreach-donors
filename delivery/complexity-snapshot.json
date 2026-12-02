@@ -692,9 +692,9 @@
       "worst": "—"
     },
     "backend/api/threads/auto_letters.py": {
-      "lines": 44,
+      "lines": 83,
       "complexity": 2,
-      "worst": "of:33"
+      "worst": "of:39"
     },
     "backend/api/threads/files.py": {
       "lines": 103,
@@ -702,14 +702,14 @@
       "worst": "upload:46"
     },
     "backend/api/threads/routes.py": {
-      "lines": 220,
+      "lines": 226,
       "complexity": 5,
-      "worst": "redraft:189"
+      "worst": "redraft:195"
     },
     "backend/api/threads/schemas.py": {
-      "lines": 488,
+      "lines": 494,
       "complexity": 10,
-      "worst": "of:354"
+      "worst": "of:360"
     },
     "backend/api/topics/__init__.py": {
       "lines": 1,
@@ -2900,6 +2900,11 @@
       "lines": 332,
       "complexity": 7,
       "worst": "_card:142"
+    },
+    "backend/features/replies/lead_letter_shown.py": {
+      "lines": 144,
+      "complexity": 9,
+      "worst": "words_of:89"
     },
     "backend/features/replies/lead_park.py": {
       "lines": 107,
