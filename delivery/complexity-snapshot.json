@@ -691,6 +691,11 @@
       "complexity": 0,
       "worst": "—"
     },
+    "backend/api/threads/auto_letters.py": {
+      "lines": 44,
+      "complexity": 2,
+      "worst": "of:33"
+    },
     "backend/api/threads/files.py": {
       "lines": 103,
       "complexity": 1,
@@ -702,9 +707,9 @@
       "worst": "redraft:189"
     },
     "backend/api/threads/schemas.py": {
-      "lines": 500,
+      "lines": 487,
       "complexity": 10,
-      "worst": "of:366"
+      "worst": "of:353"
     },
     "backend/api/topics/__init__.py": {
       "lines": 1,
@@ -2252,7 +2257,7 @@
       "worst": "queued_refusal:105"
     },
     "backend/features/letters/answers.py": {
-      "lines": 247,
+      "lines": 249,
       "complexity": 4,
       "worst": "subject_for:91"
     },
@@ -2477,9 +2482,9 @@
       "worst": "_decided:339"
     },
     "backend/features/letters/redirect_send.py": {
-      "lines": 242,
-      "complexity": 10,
-      "worst": "box_refusal:61"
+      "lines": 132,
+      "complexity": 5,
+      "worst": "deliver:43"
     },
     "backend/features/letters/reply_to.py": {
       "lines": 153,
@@ -2555,6 +2560,11 @@
       "lines": 51,
       "complexity": 4,
       "worst": "subject:16"
+    },
+    "backend/features/letters/thread_send.py": {
+      "lines": 208,
+      "complexity": 10,
+      "worst": "box_refusal:70"
     },
     "backend/features/letters/transport.py": {
       "lines": 217,
@@ -2761,10 +2771,15 @@
       "complexity": 5,
       "worst": "of_reply:52"
     },
+    "backend/features/outreach/thread_state.py": {
+      "lines": 157,
+      "complexity": 5,
+      "worst": "lead_rules:147"
+    },
     "backend/features/outreach/threads.py": {
-      "lines": 500,
+      "lines": 399,
       "complexity": 13,
-      "worst": "_answer_rules:326"
+      "worst": "_answer_rules:225"
     },
     "backend/features/replies/__init__.py": {
       "lines": 1,
