@@ -62,7 +62,7 @@ def _keys(constant: str, file: str) -> set[str]:
     [
         ("Stage", "stages.ts", STAGES),
         ("LetterStage", "types.ts", MAIL_STAGES),
-        ("ThreadState", "threadStates.ts", THREAD_STATES),
+        ("ThreadState", "types.ts", THREAD_STATES),
     ],
 )
 def test_front_types_are_the_server_codes(name: str, file: str, values: set[str]) -> None:
