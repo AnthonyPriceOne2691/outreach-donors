@@ -22,7 +22,6 @@ from backend.features.core import stages
 from backend.features.core.domain import (
     ContactSource,
     MessageStatus,
-    ReplyDecision,
     ReplyKind,
     Stage,
     SuppressionReason,
@@ -37,7 +36,7 @@ from backend.features.core.models.outreach import (
     ReplyModel,
     ThreadModel,
 )
-from backend.features.replies import classify, outcome, robots, stage_rules
+from backend.features.replies import classify, lead_decision, outcome, robots, stage_rules
 from backend.features.replies.binding import Binding
 from backend.features.replies.donor_card import DonorCardWrites
 from backend.features.replies.extract import Extracted
@@ -478,9 +477,10 @@ class ReplyRepository(DonorCardWrites):
 
     async def open_lead(self, reply: ReplyModel) -> None:
         """Ответ — лид рекламодателя, и решения по нему ещё нет: его можно взять или отправить
-        в отказ (`lead_refusal.refuse`). Иначе — `LeadError` словами: не лид, уже в работе
-        или уже в отказе — кем и когда. **Под замком строки** (ревью 25.11.2026): два нажатия
-        разом прошли бы проверку оба — второе ждёт коммита первого и читает свежую строку."""
+        в отказ (`lead_refusal.refuse`). Иначе — `LeadError` словами: не лид, уже в работе, в
+        отказе или у письма системы (`lead_decision.done`) — кем и когда. **Под замком строки**
+        (ревью 25.11.2026): два нажатия разом прошли бы проверку оба — второе ждёт коммита первого
+        и читает свежую строку. Парковку модели кнопки снимают до этой проверки."""
         await self._session.flush()  # своё незаписанное решение — в строку: refresh его не сотрёт
         await self._session.refresh(reply, with_for_update=True)
         stage = stage_rules.lead_stage(await self.stage_of(reply), reply.id)
@@ -490,10 +490,7 @@ class ReplyRepository(DonorCardWrites):
                 "рекламодателю. Ответ донора разбирают как цену"
             )
         if reply.reviewed_at is not None:
-            done = (
-                "в отказе: отказал" if reply.decision == ReplyDecision.REFUSED else "в работе: взял"
-            )
             raise LeadError(
-                f"Лид по ответу №{reply.id} уже {done} {reply.reviewed_by} "
-                f"{reply.reviewed_at:%d.%m.%Y %H:%M} UTC"
+                f"Лид по ответу №{reply.id} уже {lead_decision.done(reply.decision)} "
+                f"{reply.reviewed_by} {reply.reviewed_at:%d.%m.%Y %H:%M} UTC"
             )

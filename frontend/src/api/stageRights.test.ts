@@ -35,7 +35,10 @@ describe('состояние диалога', () => {
     expect(stateShown('lead', DONORS_ONLY)).toBe(false);
     expect(stateShown('lead_taken', DONORS_ONLY)).toBe(false);
     expect(stateShown('lead_refused', DONORS_ONLY)).toBe(false);
+    expect(stateShown('lead_clarified', DONORS_ONLY)).toBe(false);
+    expect(stateShown('lead_timer', DONORS_ONLY)).toBe(false);
     expect(stateShown('lead', NO_SALES)).toBe(true);
+    expect(stateShown('lead_timer', NO_SALES)).toBe(true);
     expect(stateShown('lead_refused', NO_SALES)).toBe(true);
     expect(stateShown('sales_pending', NO_SALES)).toBe(false);
     expect(stateShown('needs_review', DONORS_ONLY)).toBe(true);

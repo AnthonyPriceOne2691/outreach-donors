@@ -397,9 +397,9 @@
       "worst": "_ascii_name:28"
     },
     "backend/api/replies/routes.py": {
-      "lines": 430,
+      "lines": 434,
       "complexity": 7,
-      "worst": "review:339"
+      "worst": "review:343"
     },
     "backend/api/replies/schemas.py": {
       "lines": 184,
@@ -707,9 +707,9 @@
       "worst": "redraft:189"
     },
     "backend/api/threads/schemas.py": {
-      "lines": 487,
+      "lines": 488,
       "complexity": 10,
-      "worst": "of:353"
+      "worst": "of:354"
     },
     "backend/api/topics/__init__.py": {
       "lines": 1,
@@ -1517,7 +1517,7 @@
       "worst": "—"
     },
     "backend/features/core/models/outreach.py": {
-      "lines": 477,
+      "lines": 478,
       "complexity": 0,
       "worst": "—"
     },
@@ -2787,9 +2787,9 @@
       "worst": "of_reply:52"
     },
     "backend/features/outreach/thread_state.py": {
-      "lines": 157,
+      "lines": 166,
       "complexity": 5,
-      "worst": "lead_rules:147"
+      "worst": "lead_rules:152"
     },
     "backend/features/outreach/threads.py": {
       "lines": 399,
@@ -2876,10 +2876,15 @@
       "complexity": 3,
       "worst": "addresses_in:174"
     },
+    "backend/features/replies/lead_decision.py": {
+      "lines": 65,
+      "complexity": 2,
+      "worst": "is_parked:43"
+    },
     "backend/features/replies/lead_handoff.py": {
-      "lines": 318,
-      "complexity": 8,
-      "worst": "_card:132"
+      "lines": 332,
+      "complexity": 7,
+      "worst": "_card:142"
     },
     "backend/features/replies/lead_park.py": {
       "lines": 49,
@@ -2887,14 +2892,14 @@
       "worst": "—"
     },
     "backend/features/replies/lead_redirect.py": {
-      "lines": 220,
+      "lines": 222,
       "complexity": 6,
-      "worst": "held:145"
+      "worst": "held:147"
     },
     "backend/features/replies/lead_refusal.py": {
-      "lines": 83,
-      "complexity": 4,
-      "worst": "cover_earlier:45"
+      "lines": 99,
+      "complexity": 5,
+      "worst": "lift_model_marks:74"
     },
     "backend/features/replies/mime.py": {
       "lines": 432,
@@ -2967,14 +2972,14 @@
       "worst": "candidates:51"
     },
     "backend/features/replies/reply_kind_pass.py": {
-      "lines": 172,
+      "lines": 174,
       "complexity": 7,
-      "worst": "_one:129"
+      "worst": "_one:131"
     },
     "backend/features/replies/repository.py": {
-      "lines": 500,
+      "lines": 497,
       "complexity": 5,
-      "worst": "domain_of:201"
+      "worst": "domain_of:200"
     },
     "backend/features/replies/robots.py": {
       "lines": 61,

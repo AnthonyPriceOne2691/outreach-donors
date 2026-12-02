@@ -249,11 +249,12 @@ async def take_lead(
     """Ответ рекламодателя — в работу. Цену в нём не разбирают, его ведёт человек.
 
     Право то же, что у разбора цены: ответы, ждущие человека, разбирает
-    один и тот же человек, какого бы этапа они ни были.
+    один и тот же человек, какого бы этапа они ни были. Решения модели — парковку
+    лида и отказ по этому ответу — человек снимает этим же нажатием (`lift_model_marks`).
     """
     repository = ReplyRepository(session)
     reply = await repository.reply(reply_id)
-    await lead_refusal.lift_model_refusal(session, reply)  # отказ модели — снимает человек
+    await lead_refusal.lift_model_marks(session, reply, refusal=True)
     taken_at = await repository.take_lead(reply, by=author.email)
     await session.flush()
     await lead_refusal.cover_earlier(
@@ -286,9 +287,12 @@ async def refuse_lead(
 ) -> LeadRefused:
     """Ответ рекламодателя — в отказ (слово владельца 25.11.2026): лид перестаёт ждать человека,
     в CRM не уходит. Право — как у «взять»: лиды, ждущие человека, разбирает один человек.
-    Уже взятый или уже в отказе — 409 словами (`ReplyRepository.open_lead`)."""
+    Уже взятый или уже в отказе — 409 словами (`ReplyRepository.open_lead`). Парковку модели —
+    лид, которому пишет система, — отказ снимает первым, как «взять»; отказ модели — нет: лид
+    и так в отказе."""
     repository = ReplyRepository(session)
     reply = await repository.reply(reply_id)
+    await lead_refusal.lift_model_marks(session, reply, refusal=False)
     refused_at = await lead_refusal.refuse(repository, reply, by=author.email)
     await session.flush()
     await lead_refusal.cover_earlier(session, reply)  # ранние ждущие того же диалога — тоже в отказ

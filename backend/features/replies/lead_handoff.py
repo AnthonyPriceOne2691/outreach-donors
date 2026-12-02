@@ -31,7 +31,7 @@ from datetime import UTC, datetime, tzinfo
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
-from sqlalchemy import Select, select
+from sqlalchemy import Select, not_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.config import outreach as cfg
@@ -39,6 +39,7 @@ from backend.features.core.domain import ReplyDecision, ReplyKind, Stage
 from backend.features.core.models.advertisers import AdvertiserModel
 from backend.features.core.models.domain import DomainModel
 from backend.features.core.models.outreach import CampaignModel, ReplyModel, ThreadModel
+from backend.features.replies import lead_decision
 from backend.shared.spreadsheet import inert
 
 #: Сколько текста ответа уходит в карточку. Письмо целиком с цитатой нашего
@@ -129,8 +130,18 @@ def _leads() -> Select[tuple[ReplyModel, str, str, str | None, str | None, str |
     )
 
 
+def _taken(reply: ReplyModel) -> tuple[str, str]:
+    """Кто ведёт лид и с какого времени; пусто — не взят. Припаркованный моделью лид
+    (`lead_decision.is_parked`) — не взятый: «кто и когда» у него — модель и время парковки, а
+    ведёт его письмо системы. В CRM ещё раз его не передать (`send_lead` смотрит `taken_at`)."""
+    if lead_decision.is_parked(reply):
+        return "", ""
+    return reply.reviewed_by or "", _iso(reply.reviewed_at)
+
+
 def _card(row: tuple[ReplyModel, str, str, str | None, str | None, str | None]) -> LeadCard:
     reply, host, campaign, donor_host, page_url, anchor = row
+    taken_by, taken_at = _taken(reply)
     return LeadCard(
         lead_id=reply.id,
         received_at=_iso(reply.created_at),
@@ -138,8 +149,8 @@ def _card(row: tuple[ReplyModel, str, str, str | None, str | None, str | None]) 
         from_email=reply.from_email or "",
         subject=reply.subject or "",
         text=(reply.raw_body or "").strip()[:TEXT_LIMIT],
-        taken_by=reply.reviewed_by or "",
-        taken_at=_iso(reply.reviewed_at),
+        taken_by=taken_by,
+        taken_at=taken_at,
         donor_host=donor_host or "",
         page_url=page_url or "",
         anchor=anchor or "",
@@ -161,11 +172,14 @@ async def leads(
     until: datetime | None = None,
     limit: int = EXPORT_LIMIT,
 ) -> list[LeadCard]:
-    """Лиды для выгрузки, новые первыми. `taken` — только взятые / только ждущие."""
+    """Лиды для выгрузки, новые первыми. `taken` — только взятые / только не взятые.
+
+    Взятый — решённый человеком (`lead_decision.decided`; отказ в выгрузку не идёт вовсе).
+    Припаркованный моделью лид — среди не взятых: ведёт его письмо системы, а не человек."""
     statement = _leads()
     if taken is not None:
         statement = statement.where(
-            ReplyModel.reviewed_at.is_not(None) if taken else ReplyModel.reviewed_at.is_(None)
+            lead_decision.decided() if taken else not_(lead_decision.decided())
         )
     if since is not None:
         statement = statement.where(ReplyModel.created_at >= since)

@@ -124,6 +124,8 @@ export type ThreadState =
   | 'lead'
   | 'lead_taken'
   | 'lead_refused'
+  | 'lead_clarified'
+  | 'lead_timer'
   | 'sales_pending'
   | 'recheck';
 
@@ -220,24 +222,11 @@ export interface IncomingCard {
   reviewed_at: string | null;
   /** Ответ рекламодателя — лид: его не разбирают, а берут в работу. */
   lead: boolean;
-  /** `refused` — лид отправлен человеком в отказ (25.11.2026), в CRM не ушёл; иначе — `null`. */
-  decision: 'refused' | null;
+  /** `refused` — лид в отказе (25.11.2026), в CRM не ушёл; `clarified` и `timer` — лид припаркован
+   *  моделью, ему пишет система (02.12.2026, `threads/LeadRefuse.tsx`); иначе — `null`. */
+  decision: 'refused' | 'clarified' | 'timer' | null;
   /** Ответ на перезапрос цены без числа — прежняя цена донора для «Цена та же». */
   same_price?: SamePrice | null;
-}
-
-/** Лид взят в работу: кто и когда. */
-export interface LeadTaken {
-  id: number;
-  reviewed_by: string;
-  reviewed_at: string;
-  /** «queued» — передача в CRM стоит в очереди; «off» — вебхук не настроен. */
-  handoff: 'queued' | 'off';
-}
-
-export interface LeadSent {
-  id: number;
-  job_id: string;
 }
 
 export interface ReviewPrice {

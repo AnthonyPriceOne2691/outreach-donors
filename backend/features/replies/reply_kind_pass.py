@@ -7,11 +7,13 @@
 
 **Когда отказ не ставится, хотя модель его назвала** (`_held`): в диалоге уже решал человек, мы уже
 ответили из окна диалога или ушло письмо на названный адрес, переадресация ждёт своего прохода. Тогда —
-только снимок с видом: продолжение у человека.
+только снимок с видом: продолжение у человека. Решал человек — по `lead_decision.decided`: отказ модели
+в диалоге — решение, как и было, а парковка лида (ему пишет система) — нет, и отказ нового ответа она
+не держит.
 
 **Отказ модели — как кнопка, но снимаемый.** Те же поля решения, что у «В отказ» (`lead_refusal.refuse`),
 ранние ждущие ответы диалога — тем же решением (`cover_earlier`), запись в журнал действий. Кто решил —
-`lead_refusal.MODEL_BY`: такой отказ человек снимает «Взять в работу» (`lead_refusal.lift_model_refusal`).
+`lead_refusal.MODEL_BY`: такой отказ человек снимает «Взять в работу» (`lead_refusal.lift_model_marks`).
 """
 
 from __future__ import annotations
@@ -36,7 +38,7 @@ from backend.features.core.models.outreach import (
 )
 from backend.features.core.models.redirect import LeadRedirectModel
 from backend.features.letters.chain import ANSWER_STEP, REDIRECT_STEP
-from backend.features.replies import lead_refusal
+from backend.features.replies import lead_decision, lead_refusal
 from backend.features.replies.advertiser_reply import Read, ReplyKindClient
 from backend.features.replies.html_text import readable
 from backend.features.replies.lead_redirect import State
@@ -80,7 +82,7 @@ def waiting() -> Any:
 async def _held(session: AsyncSession, reply: ReplyModel) -> str | None:
     """Почему отказ модели не ставится, хотя она его назвала. `None` — ставится."""
     thread = reply.thread_id
-    decided = exists().where(ReplyModel.thread_id == thread, ReplyModel.reviewed_at.is_not(None))
+    decided = exists().where(ReplyModel.thread_id == thread, lead_decision.decided())
     if await session.scalar(select(decided)):
         return "в диалоге уже решал человек"
     answered = exists().where(

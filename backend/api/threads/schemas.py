@@ -343,7 +343,8 @@ class IncomingCard(BaseModel):
     lead: bool
     reviewed_by: str | None
     reviewed_at: datetime | None
-    #: `refused` — лид в отказе (`domain.ReplyDecision`); пусто — взят в работу или ждёт.
+    #: `refused` — лид в отказе (`domain.ReplyDecision`); `clarified` и `timer` — лид припаркован
+    #: моделью, ему пишет система (`replies/lead_decision.py`); пусто — взят в работу или ждёт.
     decision: str | None = None
     #: Ответ на перезапрос цены без числа (`threads.recheck_unpriced`): прежняя цена донора
     #: для «Цена та же» (`letters/recheck_answer.py`). Пусто — у ответа этого действия нет.
