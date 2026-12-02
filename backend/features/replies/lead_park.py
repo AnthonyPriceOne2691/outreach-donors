@@ -17,22 +17,26 @@
 слово вида (`DECISIONS`). Строка кончилась, а лид не ответил — метки вида снимаются (`lift`), и лид
 снова ждёт человека.
 
-Здесь — словарь строки и снятие меток. Строк пока не заводит ни один путь: рубильники писем
-выключены (`config/lead_letters.py`), а запуска в проходе вида ответа ещё нет.
+Здесь — словарь строки, парковка (`park`) и снятие меток. Паркует проход вида ответа
+(`reply_kind_pass.py`): уверенный вид, рубильник письма включён (`config/lead_letters.py`), текст
+утверждён, ответ свежий и последний с сайта, а письмо лиду не снято бы тут же (`lead_letter_held`).
 """
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from enum import StrEnum
 
 from sqlalchemy import ColumnElement, and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.config import lead_letters as cfg
 from backend.features.core.domain import ReplyDecision, ReplyKind
 from backend.features.core.models.lead_letter import LeadLetterModel
 from backend.features.core.models.outreach import ReplyModel
 from backend.features.replies.lead_decision import MODEL_BY
 from backend.features.replies.lead_refusal import cover_earlier
+from backend.features.replies.repository import ReplyRepository
 
 
 class Kind(StrEnum):
@@ -76,6 +80,37 @@ def active() -> ColumnElement[bool]:
         LeadLetterModel.state.in_((State.PENDING, State.LETTER)),
         and_(LeadLetterModel.kind == Kind.TIMER, LeadLetterModel.state == State.SENT),
     )
+
+
+async def had(session: AsyncSession, thread_id: int | None) -> set[str]:
+    """Какие письма лиду уже были в переписке — в любом состоянии: одно уточнение и один таймер на
+    переписку, снятый тоже в счёт."""
+    found = await session.scalars(
+        select(LeadLetterModel.kind).where(LeadLetterModel.thread_id == thread_id)
+    )
+    return set(found.all())
+
+
+async def park(
+    session: AsyncSession, reply: ReplyModel, kind: Kind, *, now: datetime
+) -> LeadLetterModel:
+    """Припарковать лид по ответу `reply`: строка вида `kind` ждёт срока — уточнение сразу, таймер
+    `TIMER_DAYS` дней после ответа, — а на ответе метка модели вида (`DECISIONS`). Ранние ждущие
+    ответы диалога — той же меткой (`cover_earlier`), как у отказа модели.
+
+    Проверка — та же, что у кнопок (`ReplyRepository.open_lead`, под замком строки): ответ успели
+    решить, пока модель читала, — `LeadError`, и строки нет. Без фиксации — её делает вызывающий,
+    вместе со снимком вида ответа."""
+    await ReplyRepository(session).open_lead(reply)
+    due = now if kind is Kind.CLARIFY else reply.created_at + timedelta(days=cfg.TIMER_DAYS)
+    row = LeadLetterModel(
+        reply_id=reply.id, thread_id=reply.thread_id, kind=kind, state=State.PENDING, due_at=due
+    )
+    session.add(row)
+    reply.reviewed_by, reply.reviewed_at, reply.decision = MODEL_BY, now, DECISIONS[kind]
+    await session.flush()
+    await cover_earlier(session, reply)
+    return row
 
 
 async def lift(session: AsyncSession, row: LeadLetterModel) -> int:

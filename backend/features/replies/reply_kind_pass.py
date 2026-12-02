@@ -14,18 +14,28 @@
 **Отказ модели — как кнопка, но снимаемый.** Те же поля решения, что у «В отказ» (`lead_refusal.refuse`),
 ранние ждущие ответы диалога — тем же решением (`cover_earlier`), запись в журнал действий. Кто решил —
 `lead_refusal.MODEL_BY`: такой отказ человек снимает «Взять в работу» (`lead_refusal.lift_model_marks`).
+
+**Их прайс и «позже» паркуют лид** (`_park`, 02.12.2026): уточнение предложения или таймер — ему пишет
+система (`lead_park.park`: строка `lead_letters` и метка модели вида), тем же коммитом, что снимок.
+Паркуется, только если всё сразу: рубильник письма включён, текст утверждён, вид уверенный
+(`Read.sure`), ответ свежий (`FRESH_HOURS`: хвост до включения — не сам проход), в переписке ещё не
+было уточнения (после него — человек; отказ — в отказ, как всегда) и такого же письма (второго таймера
+нет; после таймера уточнение — можно), и письмо не снято бы тут же (`lead_letter_held.held`: с сайта
+ответили позже — так ответ и последний в переписке, — в диалоге решили, переписку ведут). Иначе ответ
+ждёт человека, как ждал, а в снимке — почему (`letter_held`).
 """
 
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.config import lead_letters as lead_letters_cfg
 from backend.config import outreach as outreach_cfg
 from backend.features.access.repository import AccessRepository
 from backend.features.core import usage
@@ -37,9 +47,11 @@ from backend.features.core.models.outreach import (
     ThreadModel,
 )
 from backend.features.core.models.redirect import LeadRedirectModel
+from backend.features.letters import lead_letter, lead_letter_held, lead_letter_send
 from backend.features.letters.chain import ANSWER_STEP, REDIRECT_STEP
-from backend.features.replies import lead_decision, lead_refusal
-from backend.features.replies.advertiser_reply import Read, ReplyKindClient
+from backend.features.letters.redirect_letter import NOT_ADVERTISER, talk_of
+from backend.features.replies import advertiser_reply, lead_decision, lead_park, lead_refusal
+from backend.features.replies.advertiser_reply import REFUSE_CONFIDENCE, Read, ReplyKindClient
 from backend.features.replies.html_text import readable
 from backend.features.replies.lead_redirect import State
 from backend.features.replies.quoting import written_by_hand
@@ -51,6 +63,23 @@ logger = logging.getLogger(__name__)
 #: Ключ этапа в снимке — как у продаж (`sales/replies.py`): по нему видно, чей это снимок.
 SNAPSHOT_STAGE = Stage.ADVERTISERS.value
 
+#: Вид ответа → письмо лиду без человека (`lead_park.py`): их прайс — уточнение, «позже» — таймер.
+PARKS: dict[advertiser_reply.Kind, lead_park.Kind] = {
+    advertiser_reply.Kind.THEIR_PRICE: lead_park.Kind.CLARIFY,
+    advertiser_reply.Kind.LATER: lead_park.Kind.TIMER,
+}
+
+#: Почему лид не припаркован, хотя вид ответа ведёт к письму, — словами для снимка.
+SWITCHED_OFF = "письмо вида выключено рубильником"
+NOT_APPROVED = "текст письма не утверждён"
+UNSURE = (
+    "вид ответа не уверенный: нет дословных слов ответа или уверенность ниже "
+    f"{round(REFUSE_CONFIDENCE * 100)}%"
+)
+STALE = "ответ старше {hours} ч: сам проход такой не паркует"
+CLARIFIED = "в переписке уже уточняли предложение: дальше решает человек"
+TIMED = "в переписке уже был таймер: второго нет"
+
 
 @dataclass
 class Passed:
@@ -59,6 +88,7 @@ class Passed:
     read: int = 0
     refused: int = 0
     held: int = 0
+    parked: int = 0
     retry: int = 0
     stopped: str | None = None
 
@@ -128,6 +158,69 @@ async def _refuse(session: AsyncSession, reply: ReplyModel, read: Read, now: dat
     return True
 
 
+def _gate(kind: lead_park.Kind, read: Read, reply: ReplyModel, now: datetime) -> str | None:
+    """Почему письмо вида `kind` не ставится по самому ответу и настройкам. `None` — ставится."""
+    if not lead_letter_send.enabled(kind):
+        return SWITCHED_OFF
+    if not lead_letter.approved(kind):
+        return NOT_APPROVED
+    if not read.sure:
+        return UNSURE
+    hours = lead_letters_cfg.FRESH_HOURS
+    if reply.created_at < now - timedelta(hours=hours):
+        return STALE.format(hours=hours)
+    return None
+
+
+async def _thread_held(
+    session: AsyncSession, reply: ReplyModel, kind: lead_park.Kind
+) -> str | None:
+    """Почему письмо вида `kind` не ставится по переписке. `None` — ставится. После уточнения —
+    ничего: следующий ответ — человеку. Письмо вида одно на переписку: снятый таймер заново не
+    ставится, а после таймера уточнение — можно."""
+    had = await lead_park.had(session, reply.thread_id)
+    if lead_park.Kind.CLARIFY in had:
+        return CLARIFIED
+    if kind in had:
+        return TIMED
+    talk = await talk_of(session, reply.id)
+    if talk is None:
+        return NOT_ADVERTISER
+    return await lead_letter_held.held(session, talk)
+
+
+async def _park(
+    session: AsyncSession, reply: ReplyModel, read: Read, now: datetime
+) -> tuple[str | None, str | None]:
+    """Лид — письму системы, если вид ответа к нему ведёт: вид письма словом строки — или почему не
+    припаркован (`None`, `None` — вид к письму не ведёт)."""
+    kind = PARKS.get(read.kind) if read.kind is not None else None
+    if kind is None:
+        return None, None
+    why = (
+        _gate(kind, read, reply, now)
+        or await _thread_held(session, reply, kind)
+        or await _parked(session, reply, kind, now)
+    )
+    if why is not None:
+        logger.info("вид ответа: ответ №%s — лид не паркую (%s): %s", reply.id, kind.value, why)
+        return None, why
+    logger.info("вид ответа: ответ №%s — лид припаркован: %s", reply.id, kind.value)
+    return kind.value, None
+
+
+async def _parked(
+    session: AsyncSession, reply: ReplyModel, kind: lead_park.Kind, now: datetime
+) -> str | None:
+    """Припарковать (`lead_park.park`). `None` — припаркован; ответ успели решить — почему."""
+    try:
+        await lead_park.park(session, reply, kind, now=now)
+    except LeadError as exc:
+        logger.info("вид ответа: ответ №%s — решили, пока модель читала: %s", reply.id, exc)
+        return str(exc)
+    return None
+
+
 async def _one(
     session: AsyncSession, client: ReplyKindClient, reply: ReplyModel, now: datetime, passed: Passed
 ) -> None:
@@ -143,14 +236,18 @@ async def _one(
     passed.read += 1
     held = await _held(session, reply) if read.refuses else None
     refused = read.refuses and held is None and await _refuse(session, reply, read, now)
+    letter, letter_held = await _park(session, reply, read, now)
     passed.held += int(held is not None)
     passed.refused += int(refused)
+    passed.parked += int(letter is not None)
     reply.model_parse = {
         "stage": SNAPSHOT_STAGE,
         **read.snapshot,
         "trouble": read.trouble,
         "refused": refused,
         "held": held,
+        "letter": letter,
+        "letter_held": letter_held,
     }
     await session.commit()
 
@@ -166,7 +263,7 @@ async def run(
             await usage.ensure_llm_within_cap(session)
             await _one(session, client, reply, now, passed)
         except usage.LlmCapExceededError as exc:
-            # Откатывать нечего: отказ — до записи снимка, резерв пишет свой сеанс учёта.
+            # Откатывать нечего: отказ и парковка — до записи снимка, резерв пишет свой сеанс учёта.
             passed.stopped = str(exc)
             logger.warning("вид ответа: стоп на потолке расхода модели — %s", exc)
             break
