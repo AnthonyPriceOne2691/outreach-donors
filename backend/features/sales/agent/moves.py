@@ -33,17 +33,46 @@ TABLE = Path(__file__).with_name("moves.toml")
 #: Ход «лид» (`Move.lead`) письма не пишет: лида передают телемаркетологу (`agent/handover.py`).
 #: Пропуск брифа с этими словами — знак передачи для крючка этапа (`parts.on_skip`).
 LEAD_SKIP = "агент понял: хочет говорить — лида передаём телемаркетологу, черновика нет"
+#: Ход зовёт, а позвать некуда, и таблица велит передать лида (`Move.no_link_lead`): ответить
+#: на вопрос и позвать агент не может — лида передают телемаркетологу тем же путём.
+QUESTION_SKIP = (
+    "агент понял: задал вопрос, ссылок менеджера нет — лида передаём телемаркетологу, черновика нет"
+)
 #: Имя хода — метка строки брифа `[move <имя>]`: другие знаки судья назад не прочтёт.
 _NAME = re.compile(r"[a-z_]+")
 #: Ситуации, где ответ нужен и агент пишет: остальное бриф решает до таблицы.
 ANSWERED = frozenset(Label) - SILENT - {Label.PARSE_FAILED}
 
 
+@dataclass(frozen=True, slots=True)
+class Handover:
+    """Передача лида по пропуску брифа — что о ней сказать."""
+
+    #: Начало причины в снимке ответа и в строках журнала: «агент понял: хочет говорить».
+    words: str
+    #: Причина передачи для телемаркетолога — строкой сообщения и примечания к сделке; пусто —
+    #: строки нет, сообщение — в прежнем формате.
+    told: str = ""
+
+
+#: Пропуск брифа → передача. Только эти причины пропуска передают лида; остальные — молчание
+#: или человек.
+HANDOVERS: Mapping[str, Handover] = MappingProxyType(
+    {
+        LEAD_SKIP: Handover("агент понял: хочет говорить"),
+        QUESTION_SKIP: Handover(
+            "агент понял: задал вопрос, ссылок менеджера нет",
+            told="задал вопрос, ссылок менеджера нет",
+        ),
+    }
+)
+
+
 def handed_over(reason: str | None) -> bool:
     """Пропуск брифа по этой причине — передача лида телемаркетологу, а не молчание. Одно правило
     у крючка пропуска (`handover.queue_hand_over`), прогона версии (`replay.Outcome.HANDED`,
     «передан») и экрана калибровки (`calibration.agent_of`: отдано человеку)."""
-    return reason == LEAD_SKIP
+    return reason is not None and reason in HANDOVERS
 
 
 class Cta(StrEnum):
@@ -72,6 +101,9 @@ class Move:
     #: Разговор становится лидом: черновика нет, лида передают телемаркетологу тем же путём,
     #: что по виду ответа «хочет говорить» (бриф — `LEAD_SKIP`, передача — `agent/handover.py`).
     lead: bool = False
+    #: Ход зовёт, а позвать некуда (ни одной ссылки из `cta` в настройках): письма нет, лида
+    #: передают телемаркетологу (бриф — `QUESTION_SKIP`). Без флага такой ход — человеку.
+    no_link_lead: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,13 +161,28 @@ def _move(code: str, raw: object) -> Move:
             f"{where}: имя хода «{name.strip()}» — латиница строчными и «_»: оно метка строки "
             "брифа, и судья читает его назад (`facts.read`)"
         )
-    return Move(
-        name=name.strip(),
-        does=" ".join(does.split()),
-        kinds=_kinds(raw.get("kinds", []), where),
-        cta=_ctas(raw.get("cta", []), where),
-        lead=raw.get("lead") is True,
+    return _no_link_checked(
+        Move(
+            name=name.strip(),
+            does=" ".join(does.split()),
+            kinds=_kinds(raw.get("kinds", []), where),
+            cta=_ctas(raw.get("cta", []), where),
+            lead=raw.get("lead") is True,
+            no_link_lead=raw.get("no_link_lead") is True,
+        ),
+        where,
     )
+
+
+def _no_link_checked(move: Move, where: str) -> Move:
+    """`no_link_lead` — только у хода, который зовёт и пишет письмо: у хода без призыва и у
+    передачи «позвать некуда» не бывает, и флаг там молча ничего бы не значил."""
+    if move.no_link_lead and (move.lead or not move.cta):
+        raise MovesTableError(
+            f"{where}: no_link_lead — только у хода, который зовёт (cta) и пишет письмо (без lead): "
+            "иначе «позвать некуда» у него не бывает"
+        )
+    return move
 
 
 #: Коды меток: все и те, где ответ нужен.
