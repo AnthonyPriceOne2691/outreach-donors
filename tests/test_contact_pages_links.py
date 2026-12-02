@@ -55,6 +55,13 @@ class RefusingTransport(httpx.AsyncBaseTransport):
         raise UnsafeUrlError(f"схема не разрешена: {request.url}")
 
 
+def _crooked_redirect(request: httpx.Request) -> httpx.Response:
+    """Сайт отвечает редиректом на адрес без «//» — клиент собирает путь без «/» после хоста."""
+    if request.url.path == "/contact":
+        return httpx.Response(301, headers={"Location": "https:kontakt"})
+    return httpx.Response(200, html="<html><body>ok</body></html>")
+
+
 class TestGet:
     async def test_refused_address_skips_the_page_not_the_run(self) -> None:
         async with httpx.AsyncClient(transport=RefusingTransport()) as client:
@@ -64,6 +71,34 @@ class TestGet:
 
         assert page is None
         assert fetcher.attempts == 1
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://site.example.test/contact",  # редирект на «https:kontakt», как 02.12.2026
+            "https://site.example.test:80abc/contact",  # порт не числом
+            "https://site.example.test/con\ttact",  # управляющий знак в адресе
+        ],
+    )
+    async def test_an_address_the_client_cannot_parse_skips_the_page_not_the_run(
+        self, url: str, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """`httpx.InvalidURL` не входит в `httpx.HTTPError`: 02.12.2026 такой адрес на одном
+        сайте четырежды оборвал поиск адресов рекламодателей всего автокруга."""
+        transport = httpx.MockTransport(_crooked_redirect)
+        async with httpx.AsyncClient(transport=transport) as client:
+            fetcher = PageFetcher(client)
+
+            with caplog.at_level(logging.INFO):
+                page = await fetcher.get(url, PageKind.CONTACT)
+                text = await fetcher.text(url)
+            home = await fetcher.get("https://site.example.test/", PageKind.HOME)
+
+        assert page is None
+        assert text is None
+        assert home is not None  # следующая страница того же сайта открывается
+        assert fetcher.attempts == 3
+        assert "страница пропущена, адрес не прошёл защиту или не разбирается" in caplog.text
 
 
 class TestLanguageOfTheSite:

@@ -452,12 +452,12 @@ class PageFetcher:
             return await self._client.get(url, headers=self._headers, follow_redirects=True)
         except httpx.HTTPError as exc:
             logger.debug("страница не открылась: %s — %r", url, exc)
-        except UnsafeUrlError as exc:
-            # Защита отказала — и правильно: ссылка с чужого сайта ведёт
-            # на внутренний адрес или чужую схему. Это отказ ОДНОЙ страницы,
-            # а не поломка прогона: 23.09.2026 опечатка `hhttps://` на одном
-            # сайте оборвала поиск контактов для всех остальных.
-            logger.info("страница пропущена, адрес не прошёл защиту: %s", exc)
+        except (UnsafeUrlError, httpx.InvalidURL) as exc:
+            # Защита отказала (внутренний адрес, чужая схема) или клиент адрес не разобрал
+            # (`InvalidURL` — не `HTTPError`): отказ ОДНОЙ страницы, а не поломка прогона.
+            # 23.09.2026 опечатка `hhttps://`, 02.12.2026 редирект на «https:kontakt» на одном
+            # сайте обрывали поиск адресов для всех остальных.
+            logger.info("страница пропущена, адрес не прошёл защиту или не разбирается: %s", exc)
         return None
 
     async def home(self, site_host: str) -> FetchedPage | None:

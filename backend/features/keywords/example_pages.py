@@ -81,6 +81,7 @@ _NETWORK_WORDS = {
     "WriteTimeout": "не ответил вовремя",
     "PoolTimeout": "не ответил вовремя",
     "ConnectError": "не открылся: имя не найдено или соединение отклонено",
+    "InvalidURL": "не открылся: адрес сайта не разобрать",
 }
 
 
@@ -311,8 +312,10 @@ class PageReader:
                         follow_redirects=True,
                         timeout=self._robots_timeout,
                     )
-                except httpx.HTTPError as exc:
-                    logger.info("примеры: robots %s не открылся (%r)", url, exc)
+                except (httpx.HTTPError, httpx.InvalidURL) as exc:
+                    # `InvalidURL` (порт не числом, невидимый знак в имени) — не `HTTPError`:
+                    # без него кривое имя сайта роняло бы проверку примеров целиком.
+                    logger.info("примеры: robots %r не открылся (%r)", url, exc)
                     why = network_words(type(exc).__name__)
                     continue
             if response.status_code in (404, 410):
