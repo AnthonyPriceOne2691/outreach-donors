@@ -14,6 +14,7 @@ from backend.api.agent.schemas import DraftCard
 from backend.api.letters.delivery_schemas import DeferralCard
 from backend.api.letters.schemas import Corridor
 from backend.api.sales.handoff_schemas import HandoffCard
+from backend.api.threads.auto_letters import RedirectCard
 from backend.features.agent.drafts import ShownDraft
 from backend.features.core.domain import MessageStatus, ReplyKind, Stage
 from backend.features.core.models.attachment import ReplyAttachmentModel
@@ -34,40 +35,26 @@ from backend.features.outreach.threads import (
 )
 from backend.features.replies.html_text import readable
 from backend.features.replies.quoting import written_by_hand
-from backend.features.replies.redirect_shown import Kind as RedirectKind
 from backend.features.replies.redirect_shown import Shown
 
-
-class RedirectCard(BaseModel):
-    """Переадресация в диалоге рекламодателя (`replies/redirect_shown.py`, 16.11.2026): ответ
-    назвал другой адрес — что решено и что с письмом на него. Слова — сервера, экран показывает
-    их как есть: «Переслали на partners@… по ответу 16.11.2026 — ждём ответа нового адресата»."""
-
-    #: `checking` — проверяем ответ; `waiting` — письмо ждёт отправки; `sent` — переслали;
-    #: `bounced` — письмо не дошло; `stopped` — снято; `refused` — не пересылаем (почему — в словах).
-    state: RedirectKind
-    words: str
-    #: Адрес из ответа, дословно. Пусто — ещё не выбран.
-    address: str | None = None
-    #: Ответ, который назвал адрес.
-    reply_id: int
-    #: Письмо на этот адрес — оно же в ленте переписки. Пусто — письма нет.
-    letter_id: int | None = None
-    #: Пометка: адрес не на домене рекламодателя (партнёрская программа на своём).
-    note: str | None = None
-
-    @classmethod
-    def of(cls, shown: Shown | None) -> RedirectCard | None:
-        if shown is None:
-            return None
-        return cls(
-            state=shown.state,
-            words=shown.words,
-            address=shown.address,
-            reply_id=shown.reply_id,
-            letter_id=shown.letter_id,
-            note=shown.note,
-        )
+#: Карточки писем, которые уходят без человека, живут в `auto_letters.py`; их имена — и отсюда,
+#: как до переезда.
+__all__ = [
+    "AnswerBody",
+    "AttachmentCard",
+    "FileRulesCard",
+    "IncomingCard",
+    "LetterCard",
+    "LetterFileCard",
+    "OfferCard",
+    "OutgoingFileCard",
+    "PriceCard",
+    "Recheck",
+    "RedirectCard",
+    "ThreadCard",
+    "ThreadMailCard",
+    "ThreadView",
+]
 
 
 class ThreadCard(BaseModel):

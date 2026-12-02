@@ -10,6 +10,7 @@ import type { Offer } from './offers';
 import type { SamePrice } from './priceRecheck';
 import type { RedirectCard } from './redirectTypes';
 import type { Stage } from './stages';
+import type { ThreadState } from './threadStates';
 export type Role = 'admin' | 'operator' | 'donors' | 'advertisers';
 
 /** Именованные действия. Ровно те же, что в матрице прав на сервере. */
@@ -109,23 +110,8 @@ export interface SendersView {
   enabled_domains: number;
 }
 
-/** Состояние диалога. Считается сервером по событиям, не хранится. */
-export type ThreadState =
-  | 'queued'
-  | 'waiting'
-  | 'replied'
-  | 'needs_review'
-  | 'priced'
-  | 'declined'
-  | 'free'
-  | 'bounced'
-  | 'unsubscribed'
-  | 'stopped'
-  | 'lead'
-  | 'lead_taken'
-  | 'lead_refused'
-  | 'sales_pending'
-  | 'recheck';
+// Состояние диалога — своим файлом (`threadStates.ts`).
+export type { ThreadState };
 
 export interface ThreadCard {
   id: number;
