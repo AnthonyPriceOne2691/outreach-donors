@@ -1347,7 +1347,7 @@
       "worst": "foreign_on_legal_page:318"
     },
     "backend/features/contacts/rdap.py": {
-      "lines": 111,
+      "lines": 113,
       "complexity": 10,
       "worst": "_vcard_emails:40"
     },
@@ -2217,9 +2217,9 @@
       "worst": "interleave:89"
     },
     "backend/features/keywords/example_pages.py": {
-      "lines": 326,
+      "lines": 329,
       "complexity": 8,
-      "worst": "_read:273"
+      "worst": "_read:274"
     },
     "backend/features/keywords/example_theme.py": {
       "lines": 218,

@@ -235,6 +235,13 @@ class TestRdap:
         async with _http(_reply(payload)) as client:
             assert await rdap.find_emails(client, "site.com") == []
 
+    async def test_a_name_the_client_cannot_parse_is_unavailable_not_a_crash(self) -> None:
+        """Управляющий знак в имени — `httpx.InvalidURL`, а он не `HTTPError`: ступень
+        отказывает словами, а не роняет поиск адресов всей пачки (02.12.2026)."""
+        async with _http(_reply({})) as client:
+            with pytest.raises(rdap.RdapUnavailableError, match="не ответил"):
+                await rdap.find_emails(client, "si\tte.com")
+
 
 class _FakeResolver:
     """Ответчик DNS: словарь «тип записи → что вернуть или чем упасть»."""
