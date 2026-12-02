@@ -226,6 +226,19 @@ class TestReader:
         assert pages[0].reason == "robots.txt запрещает главную — не открываем"
         assert seen == ["https://closed.example.test/robots.txt"], "главную открыли вопреки запрету"
 
+    async def test_a_name_the_client_cannot_parse_is_a_refusal_not_a_crash(self) -> None:
+        """Порт не числом в имени — `httpx.InvalidURL`, а он не `HTTPError` (02.12.2026, тот же
+        отказ оборвал поиск адресов рекламодателей): robots не прочитан, причина словами."""
+        seen: list[str] = []
+        async with httpx.AsyncClient(transport=web({}, seen), timeout=5.0) as client:
+            reader = PageReader(client, limiter=DomainLimiter(delay_sec=0), site_seconds=30.0)
+            rules, why, answered = await reader._robots("garden.example.test:80abc")
+
+        assert rules is None
+        assert why == "не открылся: адрес сайта не разобрать"
+        assert answered is False
+        assert seen == []
+
     async def test_unreadable_robots_is_not_consent(self) -> None:
         """Сайт ответил на robots.txt ошибкой — молчание не согласие, как у обхода."""
         pages, seen = await read(

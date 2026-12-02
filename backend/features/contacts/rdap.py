@@ -85,8 +85,10 @@ async def find_emails(client: httpx.AsyncClient, host: str) -> list[Candidate]:
             follow_redirects=True,
             headers={"Accept": "application/rdap+json"},
         )
-    except httpx.HTTPError as exc:
-        raise RdapUnavailableError(f"RDAP по {host} не ответил: {exc!r}") from exc
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:
+        # `InvalidURL` (невидимый или управляющий знак в имени) не входит в `httpx.HTTPError`:
+        # без него одно кривое имя обрывало бы поиск адресов всей пачки, а не одну ступень.
+        raise RdapUnavailableError(f"RDAP по {host!r} не ответил: {exc!r}") from exc
 
     if response.status_code == 404:
         logger.debug("RDAP: реестр не знает домена %s", host)
