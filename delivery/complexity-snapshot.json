@@ -2402,9 +2402,9 @@
       "worst": "sender_domain:62"
     },
     "backend/features/letters/lead_letter_texts.py": {
-      "lines": 49,
+      "lines": 50,
       "complexity": 1,
-      "worst": "clarify:41"
+      "worst": "clarify:42"
     },
     "backend/features/letters/mailbox.py": {
       "lines": 346,
