@@ -48,7 +48,7 @@ import { shownAddress } from '../hostName';
 import { deliveryLine } from '../letters/deliveryLine';
 import { corridorText, readable, uniquenessText } from '../letters/letterText';
 import { useBottomKept } from './feedBottom';
-import { leadDecided } from './LeadRefuse';
+import { leadDecided, leadPick, leadState } from './LeadRefuse';
 import { LetterFiles } from './LetterFiles';
 import { ReplyFiles } from './ReplyFiles';
 import { ReplyOffers } from './ReplyOffers';
@@ -213,11 +213,10 @@ function Parsed({
   );
 }
 
-/** Кнопка в пузыре, открывающая разбор под лентой. Разбирать нечего — кнопки нет: и у лида в
- *  отказе — в CRM его не передают, а кто и когда решил, пузырь и так говорит (`ReplyNotes`). */
+/** Кнопка в пузыре, открывающая разбор под лентой. Разбирать нечего — кнопки нет: у лида в
+ *  отказе человека — в CRM его не передают, а кто и когда решил, пузырь и так говорит (`leadPick`). */
 function pickLabel(reply: IncomingCard, reviewable: boolean): string | null {
-  if (reply.decision === 'refused') return null;
-  if (reply.lead) return reply.reviewed_at === null ? 'Взять лид' : 'Передача лида';
+  if (reply.lead) return leadPick(reply);
   if (!reviewable) return null;
   return waitsForPerson(reply) ? 'Разобрать' : 'Поправить цену';
 }
@@ -225,7 +224,7 @@ function pickLabel(reply: IncomingCard, reviewable: boolean): string | null {
 /** Значок лида: ждёт человека — или решён, теми же словами, что состояние переписки в списке. */
 function leadMark(reply: IncomingCard): { title: string; color: string } {
   if (reply.reviewed_at === null) return { title: 'лид', color: 'yellow' };
-  return THREAD_STATES[reply.decision === 'refused' ? 'lead_refused' : 'lead_taken'];
+  return THREAD_STATES[leadState(reply)];
 }
 
 /** Шапка пузыря ответа: кто ответил и что с ответом — значками. */

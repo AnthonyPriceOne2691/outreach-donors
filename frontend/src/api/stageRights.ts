@@ -33,6 +33,8 @@ const STATE_STAGES: Partial<Record<string, Stage>> = {
   lead: 'advertisers',
   lead_taken: 'advertisers',
   lead_refused: 'advertisers',
+  lead_clarified: 'advertisers',
+  lead_timer: 'advertisers',
 };
 
 /** Состояние диалога на экране: состояния этапа — тоже только с его правом. */

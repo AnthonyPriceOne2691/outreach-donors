@@ -495,6 +495,43 @@ class TestAdvertiserThreadState:
 
         assert summary.state is ThreadState.LEAD
 
+    @pytest.mark.parametrize(
+        ("decision", "state"),
+        [
+            (ReplyDecision.CLARIFIED, ThreadState.LEAD_CLARIFIED),
+            (ReplyDecision.TIMER, ThreadState.LEAD_TIMER),
+        ],
+    )
+    def test_a_parked_lead_waits_for_our_letter_not_for_a_human(
+        self, decision: ReplyDecision, state: ThreadState
+    ) -> None:
+        """Лиду пишет система (02.12.2026): человека он не ждёт, но и не «в работе» — и диалог.
+        Автоответ после парковки её не снимает: «я в отпуске» — не ответ."""
+        parked = _reply(ReplyKind.HUMAN, decision=decision)
+        away = _reply(ReplyKind.AUTO_REPLY)
+        away.created_at = NOW + timedelta(days=1)
+        letters = [_message(MessageStatus.DELIVERED)]
+
+        summary = summarize(letters, [parked], Stage.ADVERTISERS)
+
+        assert summary.state is state
+        assert summary.answered
+        assert summarize(letters, [parked, away], Stage.ADVERTISERS).state is state
+
+    def test_the_last_answer_after_a_parked_one_names_the_state(self) -> None:
+        """Новый ответ после парковки — снова работа человека; взятый — «в работе»."""
+        parked = _reply(ReplyKind.HUMAN, decision=ReplyDecision.TIMER)
+        fresh = _reply(ReplyKind.HUMAN)
+        fresh.created_at = NOW + timedelta(days=1)
+        taken = _reply(ReplyKind.HUMAN, reviewed=True)
+        taken.created_at = NOW + timedelta(days=1)
+        letters = [_message(MessageStatus.DELIVERED)]
+
+        assert summarize(letters, [parked, fresh], Stage.ADVERTISERS).state is ThreadState.LEAD
+        assert summarize(letters, [parked, taken], Stage.ADVERTISERS).state is (
+            ThreadState.LEAD_TAKEN
+        )
+
     def test_unsubscribe_is_still_stronger(self) -> None:
         summary = summarize(
             [_message(MessageStatus.DELIVERED)],

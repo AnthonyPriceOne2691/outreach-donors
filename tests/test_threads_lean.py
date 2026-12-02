@@ -226,6 +226,19 @@ WORLD: dict[str, Dialog] = {
         ({"kind": HUMAN, "reviewed_at": NOW, "decision": "refused"},),
         ThreadState.LEAD_REFUSED,
     ),
+    # Лиду пишет система (02.12.2026): человека не ждёт — в «Ждут человека» не входит.
+    "lead-clarified": Dialog(
+        Stage.ADVERTISERS,
+        DELIVERED,
+        ({"kind": HUMAN, "reviewed_at": NOW, "reviewed_by": "модель", "decision": "clarified"},),
+        ThreadState.LEAD_CLARIFIED,
+    ),
+    "lead-timer": Dialog(
+        Stage.ADVERTISERS,
+        DELIVERED,
+        ({"kind": HUMAN, "reviewed_at": NOW, "reviewed_by": "модель", "decision": "timer"},),
+        ThreadState.LEAD_TIMER,
+    ),
     # Сумма в автоответе рекламодателя — его расход, а не цена: человека не ждёт.
     "advertiser-auto-sum": Dialog(
         Stage.ADVERTISERS,

@@ -4,16 +4,18 @@
  * Слово владельца 25.11.2026: ответ с отказом («thanks, not interested») висел в «Диалогах
  * с рекламодателями» как «лид — ждёт человека», а снять его можно было только «Взять в работу» — и
  * лид уходил в CRM. Проверяется: кнопка стоит рядом с «Взять в работу» и сначала спрашивает; в CRM
- * ничего не уходит; кто и когда решил — видно; отказ сервера — его словами. Сервер — записанные
- * ответы; письма выдуманные, домены — `*.example.test`.
+ * ничего не уходит; кто и когда решил — видно; отказ сервера — его словами. Решения модели — отказ
+ * и парковку лида, которому пишет система (02.12.2026), — человек открывает из пузыря и снимает.
+ * Сервер — записанные ответы; письма выдуманные, домены — `*.example.test`.
  */
 
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AppRoutes } from '../App';
 import type { ThreadView } from '../api/thread';
+import type { IncomingCard, ThreadState } from '../api/types';
 import { ADMIN, TOKEN_KEY } from '../test/fixtures';
 import { renderWith } from '../test/render';
 import type { Answer, Recorded } from '../test/server';
@@ -61,12 +63,19 @@ const IN_REFUSAL: ThreadView = {
   incoming: [REFUSED],
 };
 
-/** Переписка лида: до нажатия ждёт человека, после — `after`; нажатие сервер встречает `answer`. */
-function served(after: ThreadView, answer: Answer): Recorded {
+/** Лид, решённый моделью: «кто» — модель, слово решения — `decision`. */
+function byModel(decision: IncomingCard['decision'], state: ThreadState): ThreadView {
+  const decided = { ...LEAD, reviewed_by: 'модель', reviewed_at: AT, decision };
+  return { ...WAITING, card: { ...WAITING.card, state }, incoming: [decided] };
+}
+
+/** Переписка лида: до нажатия — `before` (ждёт человека), после — `after`; нажатие сервер
+ *  встречает `answer`. */
+function served(after: ThreadView, answer: Answer, before: ThreadView = WAITING): Recorded {
   let pressed = false;
   return serve({
     'GET /api/auth/me': { body: ADMIN },
-    'GET /api/threads/8': () => ({ body: pressed ? after : WAITING }),
+    'GET /api/threads/8': () => ({ body: pressed ? after : before }),
     [`POST ${PATH}`]: () => {
       pressed = true;
       return answer;
@@ -147,6 +156,82 @@ describe('«В отказ» у лида рекламодателя', () => {
     expect(screen.getByText('Не отправили в отказ')).toBeInTheDocument();
     expect(posted(recorded)).toEqual([PATH]);
     expect(await screen.findByText(/^В работе: anna@parsingprices\.com, /)).toBeInTheDocument();
+  });
+});
+
+describe('решения модели снимает человек', () => {
+  beforeEach(() => localStorage.setItem(TOKEN_KEY, 'пропуск'));
+
+  it('лиду пишет система: значок и строка «решила модель», в пузыре — «Взять лид», под лентой — оба решения', async () => {
+    const parked = byModel('clarified', 'lead_clarified');
+    const recorded = served(
+      IN_REFUSAL,
+      { body: { id: 61, reviewed_by: WHO, reviewed_at: AT } },
+      parked,
+    );
+    await opened();
+
+    // Состояние переписки и значок ответа — одними словами; человека лид не ждёт — разбора нет.
+    expect(screen.getAllByText('лид — уточнили предложение')).toHaveLength(2);
+    expect(
+      screen.getByText(/^Уточнили предложение: решила модель по ответу, /),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText('Лид')).not.toBeInTheDocument();
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Взять лид' }));
+    const card = screen.getByLabelText('Лид');
+    expect(within(card).getByRole('button', { name: 'Взять в работу' })).toBeInTheDocument();
+    await pressRefuse(recorded);
+
+    expect(await screen.findByText('Лид в отказе: человека не ждёт, в CRM не ушёл')).toBeVisible();
+    expect(posted(recorded)).toEqual([PATH]);
+  });
+
+  it('отказ модели: в пузыре — «Взять лид», под лентой — «Взять в работу», без второго отказа', async () => {
+    const take = '/api/replies/61/lead';
+    const recorded = serve({
+      'GET /api/auth/me': { body: ADMIN },
+      'GET /api/threads/8': { body: byModel('refused', 'lead_refused') },
+      [`POST ${take}`]: { body: { id: 61, reviewed_by: WHO, reviewed_at: AT, handoff: 'off' } },
+    });
+    await opened();
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: 'Взять лид' }));
+    const card = screen.getByLabelText('Лид');
+    expect(within(card).getByText(/^В отказе: решила модель по ответу, /)).toBeInTheDocument();
+    expect(within(card).queryByRole('button', { name: 'В отказ' })).not.toBeInTheDocument();
+    await user.click(within(card).getByRole('button', { name: 'Взять в работу' }));
+
+    await waitFor(() => expect(posted(recorded)).toEqual([take]));
+  });
+
+  it('на таймере — «решила модель», и решают его, как ждущего: «Взять в работу» и «В отказ»', async () => {
+    const onTakeLead = vi.fn();
+    renderWith(
+      <ReplyDecision
+        reply={reply({ ...LEAD, reviewed_by: 'модель', reviewed_at: AT, decision: 'timer' })}
+        canReview
+        busy={false}
+        onConfirm={vi.fn()}
+        onDecline={vi.fn()}
+        refusal={null}
+        onTakeLead={onTakeLead}
+        onRefuseLead={vi.fn()}
+        onSendLead={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText(/^На таймере: решила модель по ответу, /)).toBeInTheDocument();
+    // Ведёт его письмо системы, а не человек: «его ведёт человек» было бы неправдой.
+    expect(screen.queryByText(/его ведёт человек/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'В отказ' })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Передать в CRM ещё раз' }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Взять в работу' }));
+    expect(onTakeLead).toHaveBeenCalledTimes(1);
   });
 });
 

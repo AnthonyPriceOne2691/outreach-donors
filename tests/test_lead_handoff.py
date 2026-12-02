@@ -22,10 +22,10 @@ from zoneinfo import ZoneInfo
 import httpx
 import pytest
 from backend.config import outreach as outreach_cfg
-from backend.features.core.domain import UserRole
+from backend.features.core.domain import ReplyDecision, UserRole
 from backend.features.core.models.access import UserModel
 from backend.features.core.models.outreach import ReplyModel
-from backend.features.replies import lead_handoff
+from backend.features.replies import lead_decision, lead_handoff
 from backend.features.replies.pipeline import Inbox
 from backend.features.runs.failures import is_permanent
 from httpx import AsyncClient
@@ -120,6 +120,37 @@ class TestWhatIsALead:
         reply.reviewed_by, reply.reviewed_at = "anna@ours.test", NOW
         await session.flush()
         assert [c.lead_id for c in await lead_handoff.leads(session, taken=True)] == [reply_id]
+
+    @pytest.mark.usefixtures("filled_legal", "hook")
+    @pytest.mark.parametrize("decision", [ReplyDecision.CLARIFIED, ReplyDecision.TIMER])
+    async def test_a_parked_lead_is_not_a_taken_one(
+        self,
+        session: AsyncSession,
+        monkeypatch: pytest.MonkeyPatch,
+        client: AsyncClient,
+        admin_token: str,
+        decision: ReplyDecision,
+    ) -> None:
+        """Лиду пишет система (02.12.2026): «кто и когда» у него — модель, но не ведёт его никто.
+        В выгрузке он среди не взятых, без «кто ведёт», и в CRM его не передать."""
+        reply_id = await _lead(session, monkeypatch)
+        reply = await session.get(ReplyModel, reply_id)
+        assert reply is not None
+        reply.reviewed_by, reply.reviewed_at = lead_decision.MODEL_BY, NOW
+        reply.decision = decision
+        await session.commit()
+
+        card = await lead_handoff.lead_card(session, reply_id)
+        sent_again = await client.post(
+            f"/api/replies/{reply_id}/lead/send", headers=bearer(admin_token)
+        )
+
+        assert card is not None
+        assert (card.taken_by, card.taken_at) == ("", "")
+        assert await lead_handoff.leads(session, taken=True) == []
+        assert [c.lead_id for c in await lead_handoff.leads(session, taken=False)] == [reply_id]
+        assert sent_again.status_code == 409
+        assert "не взятый лид" in sent_again.json()["detail"]
 
 
 class TestFile:

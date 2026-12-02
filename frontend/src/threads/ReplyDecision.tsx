@@ -13,7 +13,7 @@ import { Button, Card, Group, Stack, Text } from '@mantine/core';
 import type { IncomingCard } from '../api/types';
 import { formatDateTime } from '../format';
 import { shownAddress } from '../hostName';
-import { leadDecided, modelRefused, RefuseButton } from './LeadRefuse';
+import { leadDecided, modelParked, modelRefused, RefuseButton } from './LeadRefuse';
 import { PriceReview, type PriceReviewProps } from './PriceReview';
 
 const when = formatDateTime;
@@ -31,10 +31,12 @@ interface LeadProps {
  * Ответ рекламодателя — лид. Цены в нём нет: «мы платим $300» — его расход,
  * а не цена площадки, и формы разбора здесь быть не должно (сервер её
  * отвергнет). Решение одно — кто его ведёт, или никто: «В отказ» (`LeadRefuse`,
- * слово владельца 25.11.2026).
+ * слово владельца 25.11.2026). Лид, припаркованный моделью (ему пишет система),
+ * решается как ждущий — вместо «его ведёт человек» строка, кто и как его припарковал.
  */
 function LeadAction({ incoming, canTake, busy, onTake, onRefuse, onSend }: LeadProps) {
-  if (incoming.reviewed_at !== null) {
+  const parked = modelParked(incoming);
+  if (incoming.reviewed_at !== null && !parked) {
     return (
       <Group gap="sm" mt="sm" justify="space-between">
         <Text size="sm" c="dimmed">
@@ -61,7 +63,9 @@ function LeadAction({ incoming, canTake, busy, onTake, onRefuse, onSend }: LeadP
   return (
     <Stack gap="xs" mt="sm">
       <Text size="sm" c="dimmed">
-        Ответ рекламодателя — лид: цену в нём не разбираем, его ведёт человек.
+        {parked
+          ? leadDecided(incoming)
+          : 'Ответ рекламодателя — лид: цену в нём не разбираем, его ведёт человек.'}
       </Text>
       {canTake ? (
         <Group>

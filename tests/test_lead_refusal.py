@@ -4,7 +4,8 @@
 «лид — ждёт человека», а снять его можно было только «Взять в работу» — с передачей в CRM.
 Проверяется: отказ снимает ответ с ожидания и в CRM не уходит; переписка — «лид в отказе», карточка
 ответа называет решение; взять или передать лид в отказе нельзя, и в выгрузку он не попадает;
-повтор, взятый лид и ответ донора — отказ словами; кто и когда — в журнале.
+повтор, взятый лид и ответ донора — отказ словами; кто и когда — в журнале. Лид, припаркованный
+моделью (ему пишет система), человек берёт или отправляет в отказ, снимая нашу метку.
 """
 
 from __future__ import annotations
@@ -19,8 +20,9 @@ from backend.config import outreach as outreach_cfg
 from backend.features.core.domain import AuditAction, ReplyDecision, UserRole
 from backend.features.core.models.access import AuditLogModel, UserModel
 from backend.features.core.models.outreach import ReplyModel
-from backend.features.replies import lead_handoff
+from backend.features.replies import lead_handoff, lead_refusal
 from backend.features.replies.pipeline import Inbox
+from backend.features.replies.repository import LeadError, ReplyRepository
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -203,6 +205,137 @@ class TestRefuse:
         assert [(row.target, (row.details or {}).get("действие")) for row in rows] == [
             (f"reply:{reply.id}", "лид — в отказ")
         ]
+
+
+def park(reply: ReplyModel, decision: ReplyDecision) -> None:
+    """Решение модели прямо в базе — парковку (`clarified`, `timer`) код ещё не ставит."""
+    reply.reviewed_by, reply.reviewed_at, reply.decision = lead_refusal.MODEL_BY, NOW, decision
+
+
+@pytest.mark.usefixtures("filled_legal", "hook")
+class TestParkedLead:
+    """Лид, которому пишет система (02.12.2026): человека он не ждёт, но человек решает его в любой
+    момент — «Взять в работу» и «В отказ» сначала снимают нашу метку. Отказ человека — не трогают."""
+
+    async def test_take_lifts_our_parking_and_takes_the_lead(
+        self,
+        client: AsyncClient,
+        token: str,
+        session: AsyncSession,
+        queue: FakeQueue,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        reply = await _refusal(session, monkeypatch)
+        park(reply, ReplyDecision.CLARIFIED)
+        await session.commit()
+        before = await client.get(f"/api/threads/{reply.thread_id}", headers=bearer(token))
+        assert before.json()["card"]["state"] == "lead_clarified"
+
+        taken = await client.post(f"/api/replies/{reply.id}/lead", headers=bearer(token))
+
+        assert taken.status_code == 200, taken.text
+        await session.refresh(reply)
+        assert (reply.reviewed_by, reply.decision) == ("анна@site.com", None)
+        assert len(queue.kwargs) == 1  # взятый человеком — в CRM, как любой взятый
+        after = await client.get(f"/api/threads/{reply.thread_id}", headers=bearer(token))
+        assert after.json()["card"]["state"] == "lead_taken"
+
+    async def test_refuse_lifts_our_parking_and_refuses_the_lead(
+        self,
+        client: AsyncClient,
+        token: str,
+        session: AsyncSession,
+        queue: FakeQueue,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        reply = await _refusal(session, monkeypatch)
+        park(reply, ReplyDecision.TIMER)
+        await session.commit()
+
+        refused = await client.post(f"/api/replies/{reply.id}/lead/refuse", headers=bearer(token))
+
+        assert refused.status_code == 200, refused.text
+        await session.refresh(reply)
+        assert (reply.reviewed_by, reply.decision) == ("анна@site.com", ReplyDecision.REFUSED)
+        assert queue.kwargs == []
+        after = await client.get(f"/api/threads/{reply.thread_id}", headers=bearer(token))
+        assert after.json()["card"]["state"] == "lead_refused"
+
+    async def test_deciding_a_newer_answer_lifts_the_earlier_parking(
+        self,
+        client: AsyncClient,
+        token: str,
+        session: AsyncSession,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Пока парковку не снял её проход, пришёл новый ответ — его и решает человек: метка
+        снимается со всего диалога, и ранний ответ получает решение человека."""
+        first, last = await _two_answers(session, monkeypatch)
+        park(first, ReplyDecision.TIMER)
+        await session.commit()
+        first_id, last_id = first.id, last.id
+
+        refused = await client.post(f"/api/replies/{last_id}/lead/refuse", headers=bearer(token))
+
+        assert refused.status_code == 200, refused.text
+        session.expire_all()
+        earlier = await session.get(ReplyModel, first_id)
+        assert earlier is not None
+        assert (earlier.reviewed_by, earlier.decision) == ("анна@site.com", ReplyDecision.REFUSED)
+
+    async def test_refuse_leaves_a_model_refusal_as_it_was(
+        self,
+        client: AsyncClient,
+        token: str,
+        session: AsyncSession,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """«В отказ» снимает только парковку: лид в отказе модели — и так в отказе."""
+        reply = await _refusal(session, monkeypatch)
+        park(reply, ReplyDecision.REFUSED)
+        await session.commit()
+
+        again = await client.post(f"/api/replies/{reply.id}/lead/refuse", headers=bearer(token))
+
+        assert again.status_code == 409
+        assert "уже в отказе: отказал модель" in again.json()["detail"]
+        await session.refresh(reply)
+        assert (reply.reviewed_by, reply.decision) == (lead_refusal.MODEL_BY, ReplyDecision.REFUSED)
+
+    async def test_a_human_refusal_in_the_dialog_is_not_lifted(
+        self,
+        client: AsyncClient,
+        token: str,
+        session: AsyncSession,
+        queue: FakeQueue,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Снимаются метки модели, и только они: отказ человека по раннему ответу стоит."""
+        first, last = await _two_answers(session, monkeypatch)
+        first.reviewed_by, first.reviewed_at = "борис@site.com", NOW
+        first.decision = ReplyDecision.REFUSED
+        park(last, ReplyDecision.CLARIFIED)
+        await session.commit()
+        first_id, last_id = first.id, last.id
+
+        taken = await client.post(f"/api/replies/{last_id}/lead", headers=bearer(token))
+
+        assert taken.status_code == 200, taken.text
+        session.expire_all()
+        earlier = await session.get(ReplyModel, first_id)
+        assert earlier is not None
+        assert (earlier.reviewed_by, earlier.decision) == ("борис@site.com", ReplyDecision.REFUSED)
+
+    async def test_the_repository_names_our_parking(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Без снятия метки «взять» — отказ словами парковки, а не «в работе: взял модель»."""
+        reply = await _refusal(session, monkeypatch)
+        park(reply, ReplyDecision.TIMER)
+        await session.commit()
+
+        with pytest.raises(LeadError, match="уже на таймере: решила модель"):
+            await ReplyRepository(session).take_lead(reply, by="анна@site.com")
 
 
 async def test_donor_answer_is_not_refused(

@@ -95,6 +95,9 @@ export const THREAD_STATES: Record<ThreadState, { title: string; color: string }
   lead: { title: 'лид — ждёт человека', color: 'yellow' },
   lead_taken: { title: 'лид в работе', color: 'green' },
   lead_refused: { title: 'лид в отказе', color: 'gray' },
+  // Лиду пишет система (02.12.2026): ждём его ответа на письмо, как «ждём ответа» на первое.
+  lead_clarified: { title: 'лид — уточнили предложение', color: 'lagoon' },
+  lead_timer: { title: 'лид на таймере', color: 'lagoon' },
   sales_pending: { title: 'ответ продаж — ждёт человека', color: 'yellow' },
   recheck: { title: 'цену перезапросили — ждём ответа', color: 'lagoon' },
 };

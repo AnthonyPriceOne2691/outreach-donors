@@ -9,7 +9,8 @@
 
 **Ответ рекламодателя — лид, а не цена.** Диалог Этапа 2 ждёт человека, пока хоть один ответ не
 взят в работу, — новый ответ после взятого снова работа. Последний ответ человек отправил в отказ —
-лид в отказе.
+лид в отказе. Последний ответ модель припарковала — лиду пишет система (`replies/lead_park.py`):
+«уточнили предложение» или «на таймере»; человека такой лид не ждёт, а новый ответ — снова работа.
 
 **Переписка с ответом — диалог** (`is_answered`, 16.11.2026): её показывают «Диалоги», без
 ответа — «Ждём ответа» на «Письмах». Диалог — ответил человек (черновик агента, лид, переадресация
@@ -46,6 +47,8 @@ class ThreadState(StrEnum):
     LEAD = "lead"  # ответил рекламодатель — лид ждёт человека
     LEAD_TAKEN = "lead_taken"  # лид взят в работу
     LEAD_REFUSED = "lead_refused"  # лид в отказе: последний ответ человек отправил в отказ
+    LEAD_CLARIFIED = "lead_clarified"  # лид — уточнили предложение: письмо системы, ждём ответа
+    LEAD_TIMER = "lead_timer"  # лид на таймере: «свяжемся позже» — ждём срок, потом напоминание
     SALES_PENDING = "sales_pending"  # ответил лид продаж — ждёт, пока почта их подключит
     RECHECK = "recheck"  # цену перезапросили — ждём ответа донора
 
@@ -132,6 +135,8 @@ ANSWER_STATES = frozenset(
         ThreadState.LEAD,
         ThreadState.LEAD_TAKEN,
         ThreadState.LEAD_REFUSED,
+        ThreadState.LEAD_CLARIFIED,
+        ThreadState.LEAD_TIMER,
         ThreadState.SALES_PENDING,
         ThreadState.RECHECK,
     }
@@ -145,12 +150,16 @@ def is_answered(state: ThreadState, replies: Sequence[ReplyFacts]) -> bool:
 
 
 def lead_rules(replies: Sequence[ReplyFacts]) -> Rules:
-    """Ответ рекламодателя: лид ждёт человека, пока не взят или не в отказе — по последнему."""
+    """Ответ рекламодателя: лид ждёт человека, пока не взят, не в отказе и не у письма системы, —
+    чем решён, говорит последний ответ. Слова парковки ставит только модель
+    (`replies/lead_decision.py`): «кто решил» правилу не нужен, и список его не читает."""
     human = [r for r in replies if r.kind is ReplyKind.HUMAN]
     last = max(human, key=lambda r: (r.created_at, r.id or 0), default=None)
-    refused = last is not None and last.decision == domain.ReplyDecision.REFUSED
+    said = last.decision if last is not None else None
     return (
         (any(r.reviewed_at is None for r in human), ThreadState.LEAD),
-        (refused, ThreadState.LEAD_REFUSED),
+        (said == domain.ReplyDecision.REFUSED, ThreadState.LEAD_REFUSED),
+        (said == domain.ReplyDecision.CLARIFIED, ThreadState.LEAD_CLARIFIED),
+        (said == domain.ReplyDecision.TIMER, ThreadState.LEAD_TIMER),
         (bool(human), ThreadState.LEAD_TAKEN),
     )

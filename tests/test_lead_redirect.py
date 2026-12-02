@@ -25,6 +25,7 @@ from backend.features.core import usage
 from backend.features.core.domain import (
     ContactSource,
     MessageStatus,
+    ReplyDecision,
     ReplyKind,
     Stage,
     SuppressionReason,
@@ -465,6 +466,35 @@ class TestRefusals:
         assert (row.reason or "").startswith(
             f"{lead_redirect.REFUSED}: отказал anna@ours.example.test"
         )
+        assert model.seen == []
+
+    async def test_our_parking_does_not_hold_it(self, session: AsyncSession) -> None:
+        """Парковка лида моделью (02.12.2026: ему пишет система) — не решение человека: письмо на
+        названный адрес уходит, как в диалоге без решений."""
+        _, reply = await asked(session)
+        reply.reviewed_by, reply.reviewed_at = lead_refusal.MODEL_BY, NOW
+        reply.decision = ReplyDecision.TIMER
+        await session.commit()
+
+        await run(session, Model())
+
+        row = await decision(session)
+        assert (row.state, row.reason) == ("letter", None)
+        assert await redirect_letter(session) is not None
+
+    async def test_a_model_refusal_still_holds_it(self, session: AsyncSession) -> None:
+        """Отказ модели — решение, как и было до парковки: на другой адрес оффер не уходит."""
+        _, reply = await asked(session)
+        reply.reviewed_by, reply.reviewed_at = lead_refusal.MODEL_BY, NOW
+        reply.decision = ReplyDecision.REFUSED
+        await session.commit()
+        model = Model()
+
+        await run(session, model)
+
+        row = await decision(session)
+        assert row.state == "refused"
+        assert (row.reason or "").startswith(f"{lead_redirect.REFUSED}: отказал модель")
         assert model.seen == []
 
     async def test_a_lead_taken_in_work_is_not_redirected(self, session: AsyncSession) -> None:

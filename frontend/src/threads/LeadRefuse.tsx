@@ -12,6 +12,11 @@
  * переписка, список и числа меню перечитываются по номеру переписки из нажатия: итог может прийти,
  * когда открыта уже соседняя. Перечитывание — своё, а не `useRereadThread` продаж: «Диалоги» не
  * знают экранов продаж (`.dependency-cruiser.cjs`, правило mail-does-not-know-sales).
+ *
+ * **Решения модели снимает человек.** Отказ по виду ответа (01.12.2026) и парковку лида (02.12.2026:
+ * лиду пишет система — уточнение предложения или напоминание по таймеру) ставит модель теми же
+ * полями решения. У припаркованного лида — «Взять в работу» и «В отказ», как у ждущего, у отказа
+ * модели — «Взять в работу»: сервер снимает её решение тем же нажатием.
  */
 
 import { Button } from '@mantine/core';
@@ -19,14 +24,15 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { refusalOf } from '../api/client';
 import { refuseLead } from '../api/outreach';
-import type { IncomingCard } from '../api/types';
+import type { IncomingCard, ThreadState } from '../api/types';
 import { ConfirmPopover } from '../components/ConfirmPopover';
 import { formatDateTime } from '../format';
 import { notify, refuse, settle } from '../notices';
 
 const ASK = 'В отказ? Лид перестанет ждать человека и в CRM не уйдёт.';
 
-/** Кто решил отказ, поставленный моделью по виду ответа (`lead_refusal.MODEL_BY` сервера). */
+/** Кто решил вместо человека — модель: отказ по виду ответа и парковку лида
+ *  (`lead_decision.MODEL_BY` сервера). */
 export const MODEL_BY = 'модель';
 
 /** Отказ поставила модель (01.12.2026): его снимает человек — «Взять в работу» рядом со строкой. */
@@ -34,12 +40,42 @@ export function modelRefused(reply: IncomingCard): boolean {
   return reply.decision === 'refused' && reply.reviewed_by === MODEL_BY;
 }
 
+/** Лид припаркован моделью (02.12.2026): ему пишет система, и человека он не ждёт, — но и не решён
+ *  им: «Взять в работу» и «В отказ» у него те же, что у ждущего. */
+export function modelParked(reply: IncomingCard): boolean {
+  const parking = reply.decision === 'clarified' || reply.decision === 'timer';
+  return parking && reply.reviewed_by === MODEL_BY;
+}
+
+/** Слово решения — состоянием переписки и началом строки «кто решил»; нет слова — взят в работу.
+ *  Слово, которого экран ещё не знает (сервер новее), — тоже «в работе», а не падение. */
+const DECISIONS: Partial<Record<string, { state: ThreadState; how: string }>> = {
+  refused: { state: 'lead_refused', how: 'В отказе' },
+  clarified: { state: 'lead_clarified', how: 'Уточнили предложение' },
+  timer: { state: 'lead_timer', how: 'На таймере' },
+};
+const TAKEN = { state: 'lead_taken', how: 'В работе' } as const;
+
+/** Решённый лид — состоянием переписки: значок ответа говорит теми же словами, что список. */
+export function leadState(reply: IncomingCard): ThreadState {
+  return (DECISIONS[reply.decision ?? ''] ?? TAKEN).state;
+}
+
 /** Кто и как решил лид — строкой. Одна на разбор под лентой (`ReplyDecision`) и пузырь ответа
- *  (`ThreadFeed`): «В работе» у лида в отказе было бы неправдой. */
+ *  (`ThreadFeed`): «В работе» у лида в отказе или у письма системы было бы неправдой. */
 export function leadDecided(reply: IncomingCard): string {
-  const how = reply.decision === 'refused' ? 'В отказе' : 'В работе';
-  const who = modelRefused(reply) ? 'решила модель по ответу' : (reply.reviewed_by ?? '');
+  const { how } = DECISIONS[reply.decision ?? ''] ?? TAKEN;
+  const who =
+    reply.reviewed_by === MODEL_BY ? 'решила модель по ответу' : (reply.reviewed_by ?? '');
   return `${how}: ${who}, ${formatDateTime(reply.reviewed_at)}`;
+}
+
+/** Кнопка в пузыре ответа лида, открывающая разбор под лентой. «Взять лид» — у ждущего и у решённого
+ *  моделью: её отказ и парковку снимает человек. У взятого — передача в CRM ещё раз. У отказа
+ *  человека решать нечего: в CRM его не передают, а кто и когда решил, пузырь и так говорит. */
+export function leadPick(reply: IncomingCard): string | null {
+  if (reply.reviewed_at === null || reply.reviewed_by === MODEL_BY) return 'Взять лид';
+  return reply.decision === 'refused' ? null : 'Передача лида';
 }
 
 interface Pressed {

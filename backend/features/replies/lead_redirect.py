@@ -45,6 +45,7 @@ from backend.features.core.models.outreach import MessageModel, ReplyModel, Send
 from backend.features.core.models.redirect import LeadRedirectModel
 from backend.features.letters.chain import ANSWER_STEP, REDIRECT_STEP
 from backend.features.letters.masking import EMAIL_RE
+from backend.features.replies import lead_decision
 from backend.features.replies.inbound import MAX_TEXT_CHARS
 from backend.features.replies.quoting import written_by_hand
 from backend.features.replies.redirect import our_label
@@ -57,7 +58,8 @@ ONCE = "в этой переписке уже переслали на друго
 TAKEN = "лид уже взят в работу — дальше его ведёт человек"
 #: «В отказ» (25.11.2026): рекламодатель отказался — на другой адрес оффер не шлём.
 REFUSED = "лид в отказе — на другой адрес не пересылаем"
-#: Решение человека по лиду → слова причины и кто решил; пусто — взят в работу.
+#: Решение человека по лиду → слова причины и кто решил; пусто — взят в работу. Отказ модели —
+#: тоже отказ; парковка (лиду пишет система) решением не считается и сюда не доходит (`held`).
 _DECIDED: dict[str | None, tuple[str, str]] = {ReplyDecision.REFUSED.value: (REFUSED, "отказал")}
 ANSWERED = "в переписке уже ответили — дальше её ведёт человек"
 OURS = "это наш собственный адрес"
@@ -147,7 +149,7 @@ async def held(session: AsyncSession, thread_id: int, *, letting: int | None = N
 
     Письмо на адрес из ответа уже заведено (одно на переписку), в переписке ответили (человек или
     автопилот агента — `answers.py`) или ответ рекламодателя в ней взяли в работу либо отправили в
-    отказ. `letting` —
+    отказ (`lead_decision.decided`: парковка лида моделью переадресацию не держит). `letting` —
     письмо переадресации, которое проход сейчас отправляет: оно не второе, а то самое."""
     statement = select(MessageModel.step).where(MessageModel.thread_id == thread_id)
     if letting is not None:
@@ -163,7 +165,7 @@ async def held(session: AsyncSession, thread_id: int, *, letting: int | None = N
             .where(
                 ReplyModel.thread_id == thread_id,
                 ReplyModel.kind == ReplyKind.HUMAN,
-                ReplyModel.reviewed_at.is_not(None),
+                lead_decision.decided(),
             )
             .order_by(ReplyModel.reviewed_at)
             .limit(1)

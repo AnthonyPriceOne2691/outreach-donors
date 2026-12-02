@@ -13,6 +13,11 @@
 проверок 01.12.2026): у собеседника, писавшего не раз, «В отказ» по последнему ответу оставлял
 ранние ждать человека, и диалог оставался «лид — ждёт человека». Решают переписку, а не письмо:
 ранние получают то же решение, тот же «кто и когда». Ответ, пришедший позже решения, ждёт, как и ждал.
+
+**Решение человека снимает метки модели** (`lift_model_marks`, 02.12.2026). Модель ставит те же
+поля решения, что кнопки, — отказом по виду ответа и парковкой лида, которому пишет система
+(`lead_decision.py`). Человек сильнее: «Взять в работу» и «В отказ» сначала снимают парковку со всего
+диалога, «Взять в работу» по отказу модели — и его.
 """
 
 from __future__ import annotations
@@ -24,10 +29,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.features.core.domain import ReplyDecision, ReplyKind
 from backend.features.core.models.outreach import ReplyModel
+from backend.features.replies.lead_decision import MODEL_BY, parked
 from backend.features.replies.repository import ReplyRepository
 
-#: Кто решил отказ, поставленный моделью (`reply_kind_pass.py`): такой отказ снимает «Взять в работу».
-MODEL_BY = "модель"
+#: `MODEL_BY` живёт в `lead_decision.py` (его читает и репозиторий); имя — и отсюда, как до переезда.
+__all__ = ["MODEL_BY", "cover_earlier", "lift_model_marks", "refuse"]
 
 
 async def refuse(
@@ -65,16 +71,26 @@ async def cover_earlier(session: AsyncSession, reply: ReplyModel) -> int:
     return int(getattr(covered, "rowcount", 0) or 0)
 
 
-async def lift_model_refusal(session: AsyncSession, reply: ReplyModel) -> int:
-    """Снять отказ, поставленный моделью, со всего диалога — человек берёт лид в работу.
+async def lift_model_marks(session: AsyncSession, reply: ReplyModel, *, refusal: bool) -> int:
+    """Снять метки модели с диалога ответа `reply` — по нему решает человек. Сколько снято.
 
-    Ошибся не человек, а модель: решение человека сильнее, и «Взять в работу» его ставит. Снимаются
-    только отказы модели (`MODEL_BY`) — отказ человека снимать нечем, как и прежде. Сколько снято."""
-    if reply.thread_id is None or reply.reviewed_by != MODEL_BY:
+    **Парковка снимается всегда** (`lead_decision.parked`): лид, которому пишет система, человек
+    берёт в работу или отправляет в отказ — письмо системы его больше не ведёт. Снятые ответы снова
+    ждут: ранние тут же получают решение человека (`cover_earlier`), поздний ждёт его, как любой
+    ответ после решения.
+
+    **Отказ модели — при `refusal` и только с ответа, на котором он стоит**, как с 01.12.2026:
+    ошиблась модель — «Взять в работу» ставит решение человека, и отказ модели снимается со всего
+    диалога. «В отказ» по лиду в отказе — отказ словами (`ReplyRepository.open_lead`): снимать его
+    незачем. Отказ человека снимать нечем, как и прежде."""
+    if reply.thread_id is None:
         return 0
+    marks = parked()
+    if refusal and reply.reviewed_by == MODEL_BY:
+        marks = ReplyModel.reviewed_by == MODEL_BY  # все метки модели диалога: и отказ, и парковка
     lifted = await session.execute(
         update(ReplyModel)
-        .where(ReplyModel.thread_id == reply.thread_id, ReplyModel.reviewed_by == MODEL_BY)
+        .where(ReplyModel.thread_id == reply.thread_id, marks)
         .values(reviewed_by=None, reviewed_at=None, decision=None)
         .execution_options(synchronize_session=False)
     )

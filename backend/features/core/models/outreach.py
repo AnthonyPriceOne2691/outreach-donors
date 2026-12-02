@@ -417,7 +417,8 @@ class ReplyModel(TimestampedMixin, Base):
     reviewed_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     #: Чем человек снял ответ с ожидания, когда `reviewed_*` мало (`domain.ReplyDecision`):
-    #: `refused` — лид рекламодателя в отказе. Пусто — взят в работу или разобран.
+    #: `refused` — лид рекламодателя в отказе; `clarified`, `timer` — лид припаркован моделью,
+    #: ему пишет система (`replies/lead_decision.py`). Пусто — взят в работу или разобран.
     decision: Mapped[str | None] = mapped_column(String(16), nullable=True)
 
     __table_args__ = (

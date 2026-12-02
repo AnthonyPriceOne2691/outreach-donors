@@ -144,6 +144,12 @@ CASES: dict[
         ({"kind": HUMAN, "reviewed_at": NOW},),
         ThreadState.LEAD_TAKEN,
     ),
+    "лид на таймере": (
+        Stage.ADVERTISERS,
+        DELIVERED,
+        ({"kind": HUMAN, "reviewed_at": NOW, "reviewed_by": "модель", "decision": "timer"},),
+        ThreadState.LEAD_TIMER,
+    ),
     "отписка после ответа человека": (
         Stage.DONORS,
         DELIVERED,
@@ -164,6 +170,7 @@ ANSWERED = {
     "цена из автоответа подтверждена",
     "лид",
     "лид в работе",
+    "лид на таймере",
     "отписка после ответа человека",
     "отказ доставки после ответа человека",
 }

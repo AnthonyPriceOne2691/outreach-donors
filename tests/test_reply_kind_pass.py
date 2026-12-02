@@ -2,8 +2,9 @@
 
 Проверяется: уверенный отказ модели ставится «в отказ» тем же путём, что кнопка, и закрывает ранние
 ждущие ответы диалога; снимок вида — у каждого прочитанного, второй раз модель его не читает; отказ не
-ставится, если в диалоге уже решал человек или мы уже ответили; модель не ответила — спросим снова;
-потолок расхода — проход встаёт; «Взять в работу» снимает отказ модели со всего диалога.
+ставится, если в диалоге уже решал человек (или отказала модель) или мы уже ответили, а парковка лида
+решением не считается; модель не ответила — спросим снова; потолок расхода — проход встаёт; «Взять в
+работу» снимает отказ модели со всего диалога.
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ from tests.conftest import bearer
 from tests.model_bills import HoldBook
 from tests.test_advertiser_reply import Model
 from tests.test_lead_handoff import hook, queue
-from tests.test_lead_refusal import _refusal, _two_answers, token
+from tests.test_lead_refusal import _refusal, _two_answers, park, token
 from tests.test_letters_advertisers import NOW
 from tests.test_replies_inbox import inbound_secret, sent
 
@@ -107,6 +108,43 @@ class TestPass:
         assert (passed.read, passed.refused, passed.held) == (1, 0, 1)
         (second,) = await _fresh(session, second)
         assert second.decision is None
+        assert second.reviewed_at is None
+        assert second.model_parse is not None
+        assert second.model_parse["held"] == "в диалоге уже решал человек"
+
+    async def test_our_parking_does_not_hold_a_refusal_of_a_new_answer(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Парковка лида (02.12.2026: ему пишет система) — не решение человека: новый ответ с отказом
+        встаёт «в отказ», как в диалоге без решений. Метку парковки снимает проход писем, не отказ."""
+        first, second = await _two_answers(session, monkeypatch)
+        park(first, ReplyDecision.CLARIFIED)
+        await session.commit()
+
+        passed = await _run(session, Model(_by_text))
+
+        assert (passed.read, passed.refused, passed.held) == (1, 1, 0)
+        first, second = await _fresh(session, first, second)
+        assert (second.decision, second.reviewed_by) == (
+            ReplyDecision.REFUSED,
+            lead_refusal.MODEL_BY,
+        )
+        assert second.model_parse is not None
+        assert second.model_parse["held"] is None
+        assert first.decision == ReplyDecision.CLARIFIED
+
+    async def test_a_model_refusal_still_holds_a_new_refusal(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Отказ модели — решение, как и до парковки: второй отказ в диалоге ставит человек."""
+        first, second = await _two_answers(session, monkeypatch)
+        park(first, ReplyDecision.REFUSED)  # отказ модели — те же поля
+        await session.commit()
+
+        passed = await _run(session, Model(_by_text))
+
+        assert (passed.read, passed.refused, passed.held) == (1, 0, 1)
+        (second,) = await _fresh(session, second)
         assert second.reviewed_at is None
         assert second.model_parse is not None
         assert second.model_parse["held"] == "в диалоге уже решал человек"

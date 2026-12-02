@@ -1,7 +1,5 @@
 import type {
   CalibrationView,
-  LeadSent,
-  LeadTaken,
   Reviewed,
   ReviewPrice,
   SenderCard,
@@ -105,13 +103,28 @@ export function fetchAttachmentText(
   return request<AttachmentText>(`/replies/${replyId}/attachments/${attachmentId}/text`);
 }
 
-/** Ответ рекламодателя — в работу. Повторно — отказ: лид уже кто-то ведёт. */
+/** Лид взят в работу: кто и когда. Ответы нажатий по лиду («взять», «передать ещё раз», «в отказ»)
+ *  лежат здесь, рядом с нажатиями, а не в `types.ts`: тот у предела длины файла. */
+export interface LeadTaken {
+  id: number;
+  reviewed_by: string;
+  reviewed_at: string;
+  /** «queued» — передача в CRM стоит в очереди; «off» — вебхук не настроен. */
+  handoff: 'queued' | 'off';
+}
+
+export interface LeadSent {
+  id: number;
+  job_id: string;
+}
+
+/** Ответ рекламодателя — в работу. Повторно — отказ: лид уже кто-то ведёт. Парковку модели — лид,
+ *  которому пишет система, — и её отказ по этому ответу сервер снимает тем же нажатием. */
 export function takeLead(id: number): Promise<LeadTaken> {
   return request<LeadTaken>(`/replies/${id}/lead`, { method: 'POST' });
 }
 
-/** Лид в отказе: кто и когда решил. Здесь, а не рядом с `LeadTaken` в `types.ts`: тот у предела
- *  длины файла. */
+/** Лид в отказе: кто и когда решил. */
 export interface LeadRefused {
   id: number;
   reviewed_by: string;
