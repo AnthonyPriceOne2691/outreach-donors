@@ -195,7 +195,7 @@ async def _materialize(
         idempotency_key=key,
         answers_reply_id=found.reply.id,
     )
-    message.contact_id = await _answering_contact(session, found)
+    message.contact_id = await answering_contact(session, found.reply, found.thread)
     message.subject = subject_for(found.reply.subject)
     message.body = text
     session.add(message)
@@ -203,22 +203,24 @@ async def _materialize(
     return message
 
 
-async def _answering_contact(session: AsyncSession, found: _Context) -> int | None:
-    """Контакт, с которого ответили; нет его — контакт переписки.
+async def answering_contact(
+    session: AsyncSession, reply: ReplyModel, thread: ThreadModel
+) -> int | None:
+    """Контакт, с которого пришёл ответ `reply` в переписке `thread`; нет его — контакт переписки.
 
     Приём запоминает адрес ответившего контактом домена (`remember_answering_
     address`), если это не робот; иначе отвечаем туда, куда писали.
     """
-    if found.reply.from_email:
+    if reply.from_email:
         contact_id = await session.scalar(
             select(ContactModel.id).where(
-                ContactModel.domain_id == found.thread.domain_id,
-                func.lower(ContactModel.email) == found.reply.from_email.strip().lower(),
+                ContactModel.domain_id == thread.domain_id,
+                func.lower(ContactModel.email) == reply.from_email.strip().lower(),
             )
         )
         if contact_id is not None:
             return int(contact_id)
-    return found.thread.contact_id
+    return thread.contact_id
 
 
 async def thread_sender(session: AsyncSession, thread_id: int) -> int:

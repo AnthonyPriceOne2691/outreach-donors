@@ -33,9 +33,8 @@
 
 **Ответ рекламодателя — лид, а не цена.** Его не разбирают
 (`replies.outcome.ADVERTISER_LEAD`), и «ждёт разбора» с формой цены
-было бы неправдой: подтверждение цены для него — отказ. Диалог Этапа 2
-ждёт человека, пока хоть один ответ не взят в работу, — новый ответ
-после взятого снова работа.
+было бы неправдой: подтверждение цены для него — отказ. Когда лид ждёт
+человека, решают правила лида (`thread_state.lead_rules`).
 
 **Ответ лида продаж — своё состояние.** Ни цены, ни лида рекламодателя
 в нём нет: его вид разбирает модуль продаж, а ждёт ли ответ человека и почему,
@@ -47,25 +46,29 @@
 перезапроса, переписка «цену перезапросили — ждём ответа», а не «цена получена»
 с ценой, по которой Этап 2 уже не идёт. Ответ после перезапроса — снова ответ.
 
-**Переписка с ответом — диалог** (`is_answered`, 16.11.2026): её показывают «Диалоги», без
-ответа — «Ждём ответа» на «Письмах». Диалог — ответил человек (черновик агента, лид, переадресация
-бывают только у его ответа) или состояние поставили правила ответа: автоответ с суммой ждёт
-разбора, цена из него принята. Очередь, «ждём ответа», «я в отпуске», отказ доставки, отписка
-и остановка руками без ответа человека — не диалог.
+**Слова состояний, что правила читают у писем и ответов, «диалог ли» и правила лида** — в
+`thread_state.py` (02.12.2026): этот модуль упёрся в потолок длины.
 """
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
-from enum import StrEnum
-from typing import Any, Protocol, assert_never
+from typing import assert_never
 
-from backend.features.core import domain
 from backend.features.core.domain import GONE_STATUSES, MessageStatus, ReplyKind, Stage
 from backend.features.letters.chain import CHAINABLE, RECHECK_STEP
+from backend.features.outreach.thread_state import (
+    ANSWER_STATES,
+    LetterFacts,
+    ReplyFacts,
+    Rules,
+    ThreadState,
+    is_answered,
+    lead_rules,
+)
 from backend.features.replies.extract import PLACEMENT_DECLINES, PLACEMENT_FREE, WITHOUT_PRICE
 from backend.features.replies.outcome import (
     AUTO_REPLY_WITH_SUM,
@@ -75,25 +78,27 @@ from backend.features.replies.outcome import (
     waiting_for_review,
 )
 
-
-class ThreadState(StrEnum):
-    """Что видно в списке диалогов. Считается, не хранится."""
-
-    QUEUED = "queued"  # письмо ещё не ушло
-    WAITING = "waiting"  # ждём ответа
-    REPLIED = "replied"  # ответил человек
-    NEEDS_REVIEW = "needs_review"  # ответил, но цену подтверждает человек
-    PRICED = "priced"  # из ответа получена цена
-    DECLINED = "declined"  # донор ответил: размещений не продаёт
-    FREE = "free"  # платных не берёт, гостевой пост — бесплатно
-    BOUNCED = "bounced"  # отказ доставки
-    UNSUBSCRIBED = "unsubscribed"  # отписался
-    STOPPED = "stopped"  # цепочка остановлена руками
-    LEAD = "lead"  # ответил рекламодатель — лид ждёт человека
-    LEAD_TAKEN = "lead_taken"  # лид взят в работу
-    LEAD_REFUSED = "lead_refused"  # лид в отказе: последний ответ человек отправил в отказ
-    SALES_PENDING = "sales_pending"  # ответил лид продаж — ждёт, пока почта их подключит
-    RECHECK = "recheck"  # цену перезапросили — ждём ответа донора
+#: Слова состояний, что правила читают у писем и ответов, и «диалог ли» живут в `thread_state.py`;
+#: их имена — и отсюда, как до переезда.
+__all__ = [
+    "ANSWER_STATES",
+    "RECHECK_UNPRICED",
+    "LetterFacts",
+    "ReplyFacts",
+    "Review",
+    "ThreadState",
+    "ThreadSummary",
+    "asked_again_at",
+    "donor_word",
+    "is_answered",
+    "recheck_unpriced",
+    "review_of",
+    "settled_answer",
+    "settled_price",
+    "state_of",
+    "summarize",
+    "superseded_by",
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,104 +116,10 @@ class ThreadSummary:
     currency: str | None
 
 
-class LetterFacts(Protocol):
-    """Что правило читает у письма — и только это.
-
-    Карточке переписки письма приходят целиком (`MessageModel`), списку диалогов —
-    без темы и тела (`repository.ListedLetter`, аудит 10.10.2026). Правило у обоих одно.
-    """
-
-    @property
-    def status(self) -> MessageStatus: ...
-
-    @property
-    def sent_at(self) -> datetime | None: ...
-
-    #: Читается только у перезапроса цены (`chain.RECHECK_STEP`): после него переписка ждёт.
-    @property
-    def step(self) -> int: ...
-
-
-class ReplyFacts(Protocol):
-    """Что правило читает у ответа — и только это.
-
-    Карточке ответы приходят целиком (`ReplyModel`), списку и числам меню — без
-    текста, адресов и разбора цен (`repository.ListedReply`, аудит 10.10.2026).
-    Понадобится правилу новое поле — сначала строка здесь, и mypy покажет выборку
-    списка, где его нет: иначе список молча разошёлся бы с карточкой.
-    """
-
-    #: Пусто у ответа, ещё не записанного в базу, — так его строят проверки правил.
-    @property
-    def id(self) -> int | None: ...
-
-    @property
-    def kind(self) -> ReplyKind: ...
-
-    @property
-    def created_at(self) -> datetime: ...
-
-    #: Читается только у автоответа на письмо донору: в нём ищется сумма (`review_of`).
-    @property
-    def raw_body(self) -> str: ...
-
-    @property
-    def confidence(self) -> float | None: ...
-
-    @property
-    def reviewed_at(self) -> datetime | None: ...
-
-    @property
-    def decision(self) -> str | None: ...
-
-    @property
-    def price_white(self) -> Decimal | None: ...
-
-    @property
-    def price_grey(self) -> Decimal | None: ...
-
-    @property
-    def currency(self) -> str | None: ...
-
-    @property
-    def placement(self) -> str | None: ...
-
-    #: Читается только у ответа продаж: «ждёт ли» и «закрыт ли адрес» (`outcome.sales_review`).
-    @property
-    def model_parse(self) -> Mapping[str, Any] | None: ...
-
-
 def _last_at(messages: Sequence[LetterFacts], replies: Sequence[ReplyFacts]) -> datetime | None:
     moments = [m.sent_at for m in messages if m.sent_at is not None]
     moments += [r.created_at for r in replies if r.created_at is not None]
     return max(moments) if moments else None
-
-
-#: Правило состояния: условие и что оно значит.
-_Rules = tuple[tuple[bool, ThreadState], ...]
-
-#: Состояния, которые ставят только правила ответа этапа (`_answered`): по ним переписка —
-#: диалог и без ответа человека. Очередь, ожидание, отказ доставки, отписка, остановка — нет.
-ANSWER_STATES = frozenset(
-    {
-        ThreadState.REPLIED,
-        ThreadState.NEEDS_REVIEW,
-        ThreadState.PRICED,
-        ThreadState.DECLINED,
-        ThreadState.FREE,
-        ThreadState.LEAD,
-        ThreadState.LEAD_TAKEN,
-        ThreadState.LEAD_REFUSED,
-        ThreadState.SALES_PENDING,
-        ThreadState.RECHECK,
-    }
-)
-
-
-def is_answered(state: ThreadState, replies: Sequence[ReplyFacts]) -> bool:
-    """Переписка — диалог: ответил человек или состояние — ответ (`ANSWER_STATES`). Ответ
-    человека — диалог и при отписке после него: переписку с живым ответом ищут в «Диалогах»."""
-    return state in ANSWER_STATES or any(r.kind is ReplyKind.HUMAN for r in replies)
 
 
 def state_of(
@@ -237,7 +148,7 @@ def state_of(
     kinds = {r.kind for r in replies}
     answered = _answered(replies, stage, asked_at)
 
-    rules: _Rules = (
+    rules: Rules = (
         (ReplyKind.UNSUBSCRIBE in kinds, ThreadState.UNSUBSCRIBED),
         *answered,
         (MessageStatus.BOUNCED in statuses, ThreadState.BOUNCED),
@@ -253,13 +164,13 @@ def state_of(
     return ThreadState.QUEUED
 
 
-def _answered(replies: Sequence[ReplyFacts], stage: Stage, asked_at: datetime | None) -> _Rules:
+def _answered(replies: Sequence[ReplyFacts], stage: Stage, asked_at: datetime | None) -> Rules:
     """Правила ответа — по этапу рассылки, целиком: новый этап — ошибка mypy."""
     match stage:
         case Stage.DONORS:
             return _answer_rules(replies, asked_at)
         case Stage.ADVERTISERS:
-            return _lead_rules(replies)
+            return lead_rules(replies)
         case Stage.SALES:
             human = [r for r in replies if r.kind is ReplyKind.HUMAN]
             closed = any(sales_closed_address(r.model_parse) for r in human)
@@ -271,18 +182,6 @@ def _answered(replies: Sequence[ReplyFacts], stage: Stage, asked_at: datetime | 
             )
         case _:
             assert_never(stage)
-
-
-def _lead_rules(replies: Sequence[ReplyFacts]) -> _Rules:
-    """Ответ рекламодателя: лид ждёт человека, пока не взят или не в отказе — по последнему."""
-    human = [r for r in replies if r.kind is ReplyKind.HUMAN]
-    last = max(human, key=lambda r: (r.created_at, r.id or 0), default=None)
-    refused = last is not None and last.decision == domain.ReplyDecision.REFUSED
-    return (
-        (any(r.reviewed_at is None for r in human), ThreadState.LEAD),
-        (refused, ThreadState.LEAD_REFUSED),
-        (bool(human), ThreadState.LEAD_TAKEN),
-    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -323,7 +222,7 @@ def review_of(reply: ReplyFacts, stage: Stage = Stage.DONORS) -> Review:
     return Review(waiting=waiting, reason=AUTO_REPLY_WITH_SUM if priced else None)
 
 
-def _answer_rules(replies: Sequence[ReplyFacts], asked_at: datetime | None) -> _Rules:
+def _answer_rules(replies: Sequence[ReplyFacts], asked_at: datetime | None) -> Rules:
     """Ответ донора: ждёт разбора, цену перезапросили, цена, «не продаём», «бесплатно»,
     просто ответил.
 
