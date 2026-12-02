@@ -640,9 +640,8 @@ async def test_files_of_a_version_reach_the_agent_and_are_handed_back_after_the_
     found = model(LABELS)
     folder = tmp_path / "v"
     folder.mkdir()
-    table = moves.TABLE.read_text(encoding="utf-8").replace(
-        '"sales-moves-v1"', '"sales-moves-test"'
-    )
+    packaged = moves.table().version
+    table = moves.TABLE.read_text(encoding="utf-8").replace(f'"{packaged}"', '"sales-moves-test"')
     (folder / "moves.toml").write_text(table, "utf-8")
     (folder / "reply.md").write_text(parts.PROMPT.read_text(encoding="utf-8"), "utf-8")
     judge_text = replay.PACKAGED.judge.read_text(encoding="utf-8")
@@ -660,7 +659,7 @@ async def test_files_of_a_version_reach_the_agent_and_are_handed_back_after_the_
     assert found.calls == 2  # ситуация и судья одного случая
     restored = (situation.PROMPT, moves.TABLE)
     assert restored == (replay.PACKAGED.situation, replay.PACKAGED.moves)
-    assert moves.table().version == "sales-moves-v1"
+    assert moves.table().version == packaged
 
 
 async def test_bad_moves_table_of_a_version_is_refused_before_the_model(

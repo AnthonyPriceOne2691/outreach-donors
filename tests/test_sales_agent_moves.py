@@ -44,6 +44,9 @@ def test_spec_moves_stand_as_promised() -> None:  # Spec 3.2, шаг 2
     assert (talk.cta[0], talk.lead) == (Cta.TELEGRAM, True)
     assert (later.cta, later.lead) == ((), False)  # закрыть без давления
     assert all(move.does for move in table.moves.values())
+    # Пока ссылок менеджера нет, вопрос и цена — передача лида; возражение — человеку.
+    inform = table.move(Label.ASKS_INFO)
+    assert (price.no_link_lead, inform.no_link_lead, objection.no_link_lead) == (True, True, False)
 
 
 def test_silent_situation_has_no_move() -> None:
@@ -76,6 +79,8 @@ def _broken(path: tuple[str, ...], value: object) -> dict[str, Any]:
         (("situations", "objection"), None, "нет хода для ситуаций: objection"),
         (("situations", "ack"), {"move": "thanks", "does": "Ответить"}, "решает код"),
         (("situations", "terms"), {"move": "x", "does": "y"}, "ситуации «terms» нет среди меток"),
+        (("situations", "not_now", "no_link_lead"), True, "no_link_lead — только у хода, который"),
+        (("situations", "wants_to_talk", "no_link_lead"), True, "no_link_lead — только у хода"),
     ],
 )
 def test_broken_table_is_refused_in_words(path: tuple[str, ...], value: object, words: str) -> None:

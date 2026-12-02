@@ -338,6 +338,7 @@ def test_human_silence_is_an_outcome_only_after_the_settle_time() -> None:
     ("skip", "agent", "outcome"),
     [
         (Skip(SkipKind.NO_REPLY, moves.LEAD_SKIP), Agent.HELD, Outcome.HANDED),
+        (Skip(SkipKind.NO_REPLY, moves.QUESTION_SKIP), Agent.HELD, Outcome.HANDED),
         (Skip(SkipKind.NO_REPLY, "ответ не нужен: благодарность"), Agent.SILENT, Outcome.SILENT),
         (Skip(SkipKind.HUMAN, "агент не понял письмо: сбой разбора"), Agent.HELD, Outcome.REJECTED),
     ],

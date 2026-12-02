@@ -100,9 +100,8 @@ async def test_cycle_same_behaviour_is_not_worse_and_both_runs_are_saved(
     folder = tmp_path / "v"
     folder.mkdir()
     table = moves.TABLE.read_text(encoding="utf-8")
-    (folder / "moves.toml").write_text(
-        table.replace('"sales-moves-v1"', '"sales-moves-x"'), "utf-8"
-    )
+    packaged = moves.table().version
+    (folder / "moves.toml").write_text(table.replace(f'"{packaged}"', '"sales-moves-x"'), "utf-8")
     runs = tmp_path / "runs"
     runs.mkdir()
 
@@ -120,7 +119,7 @@ async def test_cycle_same_behaviour_is_not_worse_and_both_runs_are_saved(
         replay_sets.loaded(json.loads((runs / name).read_text("utf-8")), name)
         for name in (sales_replay.CYCLE_OLD, sales_replay.CYCLE_NEW)
     )
-    assert old.version["declared"]["moves"] == "sales-moves-v1"
+    assert old.version["declared"]["moves"] == packaged
     assert new.version["declared"]["moves"] == "sales-moves-x"
     assert len(old.results) == len(new.results) == 5
 

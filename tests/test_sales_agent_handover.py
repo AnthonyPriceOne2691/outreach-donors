@@ -63,9 +63,10 @@ def queue(monkeypatch: pytest.MonkeyPatch) -> Queue:
     return placed
 
 
-async def asked(session: AsyncSession) -> Dialog:
-    """Лид задал вопрос; разбор вида уже записан: путь агента, ответ ждёт человека."""
-    await world(session)
+async def asked(session: AsyncSession, *, links: bool = True) -> Dialog:
+    """Лид задал вопрос; разбор вида уже записан: путь агента, ответ ждёт человека. `links` —
+    есть ли в «Отправителе» ссылки менеджера (созвон, Telegram)."""
+    await world(session, links=links)
     dialog = await sales_dialog(session, text="Интересно. Давайте созвонимся во вторник.")
     await AgentSettingsRepository(session).save(Stage.SALES, parts.DEFAULTS, author="тест")
     dialog.reply.model_parse = {
