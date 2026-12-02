@@ -38,6 +38,7 @@ import { AgentDraftBanner } from '../agent/AgentDraftBanner';
 import { MESSAGE_STATUSES, REPLY_KINDS, SELLER_ANSWERS, THREAD_STATES } from '../api/labels';
 import type { LetterDelivery } from '../api/delivery';
 import type { LetterWithFiles } from '../api/files';
+import { CLARIFY_STEP, REMINDER_STEP } from '../api/leadLetterTypes';
 import { PRICE_RECHECK_STEP } from '../api/priceRecheck';
 import { REDIRECT_STEP } from '../api/redirectTypes';
 import type { RedirectCard } from '../api/redirectTypes';
@@ -80,11 +81,13 @@ function DeliveryMark({ status }: { status: MessageStatus }) {
   );
 }
 
-/** Чьё и какое письмо: первое, добивка, перезапрос цены, наш ответ на ответ собеседника или письмо
- *  на адрес, который назвал ответ. У письма переадресации тоже есть ответ, на который оно идёт, —
- *  поэтому шаг проверяется раньше. */
+/** Чьё и какое письмо: первое, добивка, перезапрос цены, наш ответ на ответ собеседника, письмо
+ *  на адрес, который назвал ответ, или письмо лиду без человека. У письма переадресации и писем
+ *  лиду тоже есть ответ, на который они идут, — поэтому шаг проверяется раньше. */
 export function letterTitle(letter: LetterCard): string {
   if (letter.step === REDIRECT_STEP) return 'письмо на адрес из ответа';
+  if (letter.step === CLARIFY_STEP) return 'уточнение предложения';
+  if (letter.step === REMINDER_STEP) return 'напоминание по таймеру';
   if (letter.answers_reply_id !== null) return 'наш ответ';
   if (letter.step === PRICE_RECHECK_STEP) return 'перезапрос цены';
   return letter.step === 0 ? 'первое письмо' : `добивка ${letter.step}`;
