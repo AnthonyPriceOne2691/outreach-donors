@@ -98,7 +98,7 @@ class TestGet:
         assert text is None
         assert home is not None  # следующая страница того же сайта открывается
         assert fetcher.attempts == 3
-        assert "страница пропущена, адрес не разобрать" in caplog.text
+        assert "страница пропущена, адрес не прошёл защиту или не разбирается" in caplog.text
 
 
 class TestLanguageOfTheSite:
