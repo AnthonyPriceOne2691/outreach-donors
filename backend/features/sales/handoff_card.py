@@ -13,6 +13,9 @@ MQL (Ф5: в сводке — проект, услуги и ГЕО); их бер
 
 **Последнее письмо — ответ человека или его отписка словами** (`FORWARDED`): автоответ
 телемаркетологу не нужен, а «больше не пишите» от лида, которому уже звонят, — нужно.
+
+**Причина передачи — из снимка последнего письма** (`handoff_text.WHY_KEY`): её кладёт передача,
+когда телемаркетологу нужно знать, зачем лид у него («задал вопрос, ссылок менеджера нет»).
 """
 
 from __future__ import annotations
@@ -27,7 +30,7 @@ from backend.features.core.domain import ReplyKind, Stage
 from backend.features.core.models.domain import DomainModel
 from backend.features.core.models.outreach import MessageModel, ReplyModel
 from backend.features.replies.quoting import written_by_hand
-from backend.features.sales.handoff_text import Card
+from backend.features.sales.handoff_text import WHY_KEY, Card
 from backend.features.sales.models import (
     SalesHandoffModel,
     SalesHypothesisModel,
@@ -104,7 +107,15 @@ async def card_of(session: AsyncSession, row: SalesHandoffModel) -> Card:
         services=services,
         reply_from=(reply.from_email or "") if reply else "",
         phones=phones(snapshots),
+        why=_why(reply),
     )
+
+
+def _why(reply: ReplyModel | None) -> str:
+    """Причина передачи из снимка последнего письма; нет — пусто."""
+    snapshot = reply.model_parse if reply is not None else None
+    found = snapshot.get(WHY_KEY) if isinstance(snapshot, dict) else None
+    return found.strip() if isinstance(found, str) else ""
 
 
 def told(snapshots: Iterable[Mapping[str, Any] | None]) -> tuple[str, tuple[str, ...]]:

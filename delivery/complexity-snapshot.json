@@ -3217,9 +3217,9 @@
       "worst": "—"
     },
     "backend/features/sales/agent/brief.py": {
-      "lines": 188,
+      "lines": 195,
       "complexity": 8,
-      "worst": "brief:154"
+      "worst": "brief:161"
     },
     "backend/features/sales/agent/calibration.py": {
       "lines": 471,
@@ -3242,9 +3242,9 @@
       "worst": "_of_kind:110"
     },
     "backend/features/sales/agent/handover.py": {
-      "lines": 106,
+      "lines": 136,
       "complexity": 5,
-      "worst": "hand_over:68"
+      "worst": "hand_over:80"
     },
     "backend/features/sales/agent/judge.py": {
       "lines": 319,
@@ -3267,9 +3267,9 @@
       "worst": "_theirs:134"
     },
     "backend/features/sales/agent/moves.py": {
-      "lines": 183,
+      "lines": 230,
       "complexity": 7,
-      "worst": "_move:116"
+      "worst": "_move:148"
     },
     "backend/features/sales/agent/notify.py": {
       "lines": 499,
@@ -3492,9 +3492,9 @@
       "worst": "lead_of:191"
     },
     "backend/features/sales/handoff_card.py": {
-      "lines": 140,
+      "lines": 151,
       "complexity": 13,
-      "worst": "card_of:54"
+      "worst": "card_of:57"
     },
     "backend/features/sales/handoff_console.py": {
       "lines": 278,
@@ -3517,14 +3517,14 @@
       "worst": "_ready:121"
     },
     "backend/features/sales/handoff_telegram.py": {
-      "lines": 246,
+      "lines": 253,
       "complexity": 8,
       "worst": "step:90"
     },
     "backend/features/sales/handoff_text.py": {
-      "lines": 188,
+      "lines": 206,
       "complexity": 8,
-      "worst": "note:151"
+      "worst": "note:168"
     },
     "backend/features/sales/hold_words.py": {
       "lines": 92,
@@ -3802,9 +3802,9 @@
       "worst": "handle:197"
     },
     "backend/features/sales/reply_handoff.py": {
-      "lines": 189,
+      "lines": 196,
       "complexity": 6,
-      "worst": "_refused:153"
+      "worst": "_refused:158"
     },
     "backend/features/sales/reply_kind.py": {
       "lines": 500,

@@ -32,6 +32,7 @@ from backend.features.core.domain import Stage
 from backend.features.core.models.outreach import ReplyModel
 from backend.features.sales.earlier_replies import settle_earlier
 from backend.features.sales.handoff import HandoffError
+from backend.features.sales.handoff_text import WHY_KEY
 from backend.features.sales.models import SalesHandoffModel
 from backend.features.sales.reply_routes import GAVE_PHONE, Route
 
@@ -71,6 +72,10 @@ class Ask:
     reason: str = ""
     #: Передача по телефону — вид не «хочет говорить» (`reply_routes.decide`): итог это называет.
     phone: bool = False
+    #: Причина передачи для телемаркетолога («задал вопрос, ссылок менеджера нет»): ложится в
+    #: снимок ответа (`handoff_text.WHY_KEY`), и задача передачи ставит её строкой сообщения и
+    #: примечания к сделке (`handoff_card`). Пусто — строки нет.
+    told: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,7 +108,7 @@ async def pass_on(session: AsyncSession, ask: Ask, start: HandOver) -> Said | No
         said = await _settled(session, ask)
         reply = await session.get(ReplyModel, ask.reply_id)
         if reply is not None:
-            reply.model_parse = _noted(reply, said)
+            reply.model_parse = _noted(reply, said, told=ask.told)
         await start(session, ask.thread_id)
     except Exception as exc:
         logger.exception(
@@ -169,7 +174,7 @@ async def _refused(session: AsyncSession, ask: Ask, exc: Exception) -> Said | No
         reply = await session.get(ReplyModel, ask.reply_id)
         if reply is None:
             return said
-        reply.model_parse = {**_noted(reply, said), "handoff_error": why}
+        reply.model_parse = {**_noted(reply, said, told=ask.told), "handoff_error": why}
         await session.commit()
     except SQLAlchemyError:
         logger.exception(
@@ -180,9 +185,11 @@ async def _refused(session: AsyncSession, ask: Ask, exc: Exception) -> Said | No
     return said
 
 
-def _noted(reply: ReplyModel, said: Said) -> dict[str, object]:
+def _noted(reply: ReplyModel, said: Said, *, told: str = "") -> dict[str, object]:
     """Снимок ответа с итогом передачи. Снимка ещё нет (потолок модели) — заводится записка;
-    отказ прошлой попытки (`handoff_error`) снимается: итог — этой."""
+    отказ прошлой попытки (`handoff_error`) снимается: итог — этой. Причина для телемаркетолога
+    (`WHY_KEY`) — только если её назвали: прежняя у ответа остаётся."""
     base = reply.model_parse or {"stage": Stage.SALES.value, "kind": None}
     kept = {key: value for key, value in base.items() if key != "handoff_error"}
-    return {**kept, "waits": said.waits, "reason": said.reason}
+    noted = {**kept, "waits": said.waits, "reason": said.reason}
+    return {**noted, WHY_KEY: told} if told else noted
