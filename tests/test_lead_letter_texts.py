@@ -102,9 +102,9 @@ def test_the_header_says_whether_the_text_is_approved(name: str) -> None:
     правка флага вместе с утверждённым текстом и его шапкой, одним ревью."""
     source = LETTERS[name][2]
     header = "\n".join(line for line in source.splitlines() if line.startswith("#"))
-    draft = "Черновик, не утверждён: отправка закрыта `lead_letter_texts.APPROVED`" in header
+    approved = "Текст утверждён" in header and "`lead_letter_texts.APPROVED`" in header
 
-    assert draft is not lead_letter_texts.APPROVED[name]
+    assert approved is lead_letter_texts.APPROVED[name]
 
 
 def test_every_letter_has_its_gate() -> None:

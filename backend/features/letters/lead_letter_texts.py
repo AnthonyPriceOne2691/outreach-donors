@@ -6,9 +6,10 @@
 ревью кодом; разбор и проверки — те же (`template.load`): набор зон, подпись с именем и почтовым
 адресом отправителя. Свой модуль, а не строки в `template.py`: тот у своего потолка длины.
 
-**Тексты — черновики** (`APPROVED`): письма предложены и ждут согласования. Пока текст письма не
-утверждён, лид его вида не паркуется — ждёт человека, как ждал (`replies/lead_park.py`); проверяет
-это тот, кто паркует, до строки `lead_letters`, а не отправка у готового письма.
+**Тексты утверждены 02.12.2026** (`APPROVED`). Флаг — ворота: пока текст письма не утверждён,
+лид его вида не паркуется — ждёт человека, как ждал (`replies/lead_park.py`); проверяет это тот,
+кто паркует, до строки `lead_letters`, а не отправка у готового письма. Правка текста — снова на
+согласование: флаг закрывается тем же ревью.
 """
 
 from __future__ import annotations
@@ -16,9 +17,9 @@ from __future__ import annotations
 from backend.features.letters.template import TEMPLATES, Spec, Template, ZoneKind, load
 
 #: Утверждён ли текст письма: `clarify` — уточнение предложения, `reminder` — напоминание по
-#: таймеру. `False` — черновик: лид с таким видом ответа не паркуется. Открывается правкой этой
+#: таймеру. `False` — текст не утверждён: лид с таким видом ответа не паркуется. Открывается правкой этой
 #: строки вместе с утверждённым текстом — одним ревью.
-APPROVED: dict[str, bool] = {"clarify": False, "reminder": False}
+APPROVED: dict[str, bool] = {"clarify": True, "reminder": True}
 
 CLARIFY_PATH = TEMPLATES / "advertiser_clarify.txt"
 REMINDER_PATH = TEMPLATES / "advertiser_reminder.txt"
