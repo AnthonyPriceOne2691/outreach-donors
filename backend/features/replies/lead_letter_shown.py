@@ -54,20 +54,30 @@ def _day(moment: datetime | None) -> str:
     return f"{moment:%d.%m}" if moment is not None else "—"
 
 
+def _soon(kind: Kind, reason: str | None) -> str:
+    """Письмо уйдёт ближайшим проходом — или ждёт, и чего: словами прохода (окно получателя, отдых
+    ящика, молчащий DNS)."""
+    return (
+        f"{_WILL[kind]}: {reason}" if reason else f"{_WILL[kind]} — письмо уйдёт ближайшим проходом"
+    )
+
+
 def _queued(row: LeadLetterModel, letter: MessageModel | None) -> str:
     """Письмо заведено и ждёт отправки — или уже отправляется."""
     kind = Kind(row.kind)
     if letter is not None and letter.status is MessageStatus.SENDING:
         return f"{_LETTER[kind]} отправляется — почта ещё не сказала, ушло ли"
-    return f"{_WILL[kind]} — письмо ждёт отправки: {row.reason or 'уйдёт ближайшим проходом'}"
+    return _soon(kind, row.reason)
 
 
 def _pending(row: LeadLetterModel) -> str:
-    """Письма ещё нет: уточнение ждёт прохода, таймер — срока."""
+    """Письма ещё нет: таймер ждёт срока, уточнение — прохода. Письмо не завелось — почему, словами
+    прохода: они сами называют письмо («Уточнение предложения в переписке №… пока не отправить: …»)."""
+    if row.reason:
+        return row.reason
     if row.kind == Kind.TIMER:
-        waits = f"напоминание ждёт: {row.reason}" if row.reason else "напоминание ждёт срока"
-        return f"Лид на таймере до {_day(row.due_at)} — {waits}"
-    return f"Уточним предложение — {row.reason or 'письмо уйдёт ближайшим проходом'}"
+        return f"Лид на таймере до {_day(row.due_at)} — напоминание ждёт срока"
+    return _soon(Kind.CLARIFY, None)
 
 
 def _sent(row: LeadLetterModel, letter: MessageModel | None) -> str:

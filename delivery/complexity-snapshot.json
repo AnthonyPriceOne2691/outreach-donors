@@ -2902,9 +2902,9 @@
       "worst": "_card:142"
     },
     "backend/features/replies/lead_letter_shown.py": {
-      "lines": 144,
+      "lines": 154,
       "complexity": 9,
-      "worst": "words_of:89"
+      "worst": "words_of:99"
     },
     "backend/features/replies/lead_park.py": {
       "lines": 107,

@@ -70,6 +70,8 @@ def letter(status: MessageStatus, sent_at: datetime | None = None) -> MessageMod
 
 REPLIED_ON = REPLIED.format(at=PARKED + timedelta(days=1))
 STOP_LISTED = NOT_SENT.format(why="адрес в стоп-листе")
+#: Подпись не задана: письмо не завелось, строка ждёт паузу — слова прохода сами называют письмо.
+NOT_READY = "Напоминание по таймеру в переписке №9 пока не отправить: подпись не задана"
 
 WORDS = [
     (
@@ -78,9 +80,9 @@ WORDS = [
         "Уточним предложение — письмо уйдёт ближайшим проходом",
     ),
     (
-        row(Kind.CLARIFY, State.LETTER, reason="ждёт рабочего времени получателя"),
+        row(Kind.CLARIFY, State.LETTER, reason="ждёт рабочего времени получателей"),
         letter(MessageStatus.QUEUED),
-        "Уточним предложение — письмо ждёт отправки: ждёт рабочего времени получателя",
+        "Уточним предложение: ждёт рабочего времени получателей",
     ),
     (
         row(Kind.CLARIFY, State.LETTER),
@@ -110,14 +112,14 @@ WORDS = [
         "Лид на таймере до 09.12 — напоминание ждёт срока",
     ),
     (
-        row(Kind.TIMER, State.PENDING, reason="подпись отправителя не задана"),
+        row(Kind.TIMER, State.PENDING, reason=NOT_READY),
         None,
-        "Лид на таймере до 09.12 — напоминание ждёт: подпись отправителя не задана",
+        NOT_READY,
     ),
     (
         row(Kind.TIMER, State.LETTER),
         letter(MessageStatus.QUEUED),
-        "Напомним по таймеру — письмо ждёт отправки: уйдёт ближайшим проходом",
+        "Напомним по таймеру — письмо уйдёт ближайшим проходом",
     ),
     (
         row(Kind.TIMER, State.SENT),
