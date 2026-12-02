@@ -62,6 +62,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from backend.config import lead_letters as lead_letters_cfg
 from backend.config import outreach as outreach_cfg
 from backend.config import redirect as redirect_cfg
 from backend.config import reply_kind as reply_kind_cfg
@@ -408,6 +409,17 @@ async def reply_kind() -> None:
     await run_pass()
 
 
+async def lead_letters() -> None:
+    """Проход писем лиду рекламодателя без человека (`workers/lead_letter_jobs.py`, 02.12.2026):
+    рубильники (`OUTREACH_ADVERTISER_CLARIFY`, `OUTREACH_ADVERTISER_REMINDER`) — до импорта, оба
+    выключены — проход не грузит ни почту, ни базу."""
+    if not (lead_letters_cfg.CLARIFY_ENABLED or lead_letters_cfg.REMINDER_ENABLED):
+        return
+    from backend.workers.lead_letter_jobs import run_pass  # noqa: PLC0415 — лениво
+
+    await run_pass()
+
+
 async def _sales_loop(interval: float, work: Pass, name: str) -> None:
     """Цикл продаж: неудачи прохода — тревога продаж, а не здоровье процесса (`sales/loops.own`).
     Память цикла — модуль продаж, лениво, первым проходом и одна на цикл: сломан его импорт —
@@ -439,6 +451,7 @@ async def _loops() -> None:
         _sales_loop(plan_cfg.PASS_SEC, plan_conveyor, "Конвейер плана работ"),
         every(outreach_cfg.AUTOSEND_PASS_SEC, queue_autosend, name="Очередь писем уходит сама"),
         every(reply_kind_cfg.PASS_SEC, reply_kind, name="Вид ответа рекламодателя"),
+        every(lead_letters_cfg.PASS_SEC, lead_letters, name="Письма лиду без человека"),
     )
 
 
