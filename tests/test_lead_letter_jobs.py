@@ -1,22 +1,29 @@
 """Проход писем лиду рекламодателя без человека — проводка (`workers/lead_letter_jobs.py`, 02.12.2026).
 
-Проверяется: оба рубильника выключены — ни базы, ни почты, и цикл разбора не грузит даже модуль
-прохода; строк, которые ведут лида, нет — почты проход не собирает; строки есть — проход идёт своей
-сессией, итог — строкой журнала, движок закрывается. Проход работает в транзакции теста, минута
-прохода — понедельник, день; правила прохода — в `tests/test_lead_letter_send.py`.
+Проверяется: оба рубильника выключены — цикл не трогает ни базы, ни почты, а строки снимает разбор
+мёртвых: снимать нечего — один вопрос к базе, ни снятия, ни почты; строка таймера ещё ведёт лида —
+строка снята без почты, метка снята, и лид снова ждёт человека; рубильник включён — снятие в разборе
+не идёт, его делает проход. Строки есть и рубильник включён — проход идёт своей сессией, итог —
+строкой журнала, движок закрывается; строк нет — почты он не собирает. Проход работает в транзакции
+теста, минута прохода — понедельник, день; правила прохода — в `tests/test_lead_letter_send.py`.
 """
 
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterator
 from datetime import datetime, tzinfo
 
 import pytest
 from backend.config import lead_letters as lead_letters_cfg
-from backend.features.replies.lead_park import Kind
+from backend.features.letters import lead_letter_send
+from backend.features.letters.lead_letter_send import SWITCHED_OFF
+from backend.features.outreach.thread_state import ThreadState
+from backend.features.replies.lead_park import Kind, State
 from backend.workers import lead_letter_jobs, reaper
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from tests.test_lead_letter_send import LATER, legal, parked
+from tests.test_lead_letter_send import LATER, legal, parked, state
 from tests.test_lead_redirect import Recording
 
 __all__ = ["legal"]  # фикстура письма — отсюда её видит pytest
@@ -41,8 +48,9 @@ class _Frozen(datetime):
 
 
 @pytest.fixture
-def engine(monkeypatch: pytest.MonkeyPatch, session: AsyncSession) -> _Engine:
-    """Своя сессия прохода — на соединении теста; минута прохода — `LATER`."""
+def own_engine(monkeypatch: pytest.MonkeyPatch, session: AsyncSession) -> _Engine:
+    """Свой движок прохода — заглушка, сессия прохода — на соединении теста; минута прохода —
+    `LATER`. Своё имя, а не `engine`: так зовётся движок базы тестов, на нём стоит `session`."""
     stub = _Engine()
     monkeypatch.setattr(lead_letter_jobs, "create_async_engine", lambda _dsn: stub)
     monkeypatch.setattr(
@@ -67,14 +75,39 @@ def _mail(monkeypatch: pytest.MonkeyPatch) -> list[Recording]:
     return built
 
 
-async def test_switched_off_passes_touch_neither_the_base_nor_the_mail(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+@pytest.fixture
+def asked(session: AsyncSession) -> Iterator[list[str]]:
+    """Запросы, которые проход задал базе, — по соединению теста, на котором идёт и проход."""
+    seen: list[str] = []
+
+    def record(*args: object) -> None:
+        seen.append(str(args[2]))  # (соединение, курсор, запрос, …)
+
+    connection = session.bind.sync_connection  # type: ignore[union-attr]
+    event.listen(connection, "before_cursor_execute", record)
+    yield seen
+    event.remove(connection, "before_cursor_execute", record)
+
+
+def _switched_off(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(lead_letters_cfg, "CLARIFY_ENABLED", False)
     monkeypatch.setattr(lead_letters_cfg, "REMINDER_ENABLED", False)
 
+
+@pytest.fixture
+def sweeping(session: AsyncSession) -> async_sessionmaker[AsyncSession]:
+    """Фабрика сессий разбора мёртвых — на соединении теста."""
+    return async_sessionmaker(bind=session.bind, expire_on_commit=False)
+
+
+async def test_switched_off_loops_touch_neither_the_base_nor_the_mail(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Оба рубильника выключены — цикл писем лиду в базу не ходит: снятие строк — у разбора."""
+    _switched_off(monkeypatch)
+
     def no_base(_dsn: str) -> None:
-        raise AssertionError("проход при выключенных рубильниках пошёл в базу")
+        raise AssertionError("цикл писем лиду пошёл в базу при выключенных рубильниках")
 
     def no_pass() -> None:
         raise AssertionError("цикл разбора пошёл в проход при выключенных рубильниках")
@@ -89,8 +122,86 @@ async def test_switched_off_passes_touch_neither_the_base_nor_the_mail(
     assert built == []
 
 
+async def test_switched_off_without_rows_the_sweep_asks_the_base_once(
+    sweeping: async_sessionmaker[AsyncSession],
+    asked: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Снимать нечего — один вопрос к базе, ни снятия, ни почты."""
+    _switched_off(monkeypatch)
+
+    async def no_release(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError(
+            "снятие пошло дальше дешёвого вопроса — строк, которые ведут лида, нет"
+        )
+
+    monkeypatch.setattr(lead_letter_send, "release_off", no_release)
+    built = _mail(monkeypatch)
+
+    await reaper._release_lead_letters(sweeping)
+
+    assert len(asked) == 1
+    assert asked[0].lstrip().startswith("SELECT EXISTS")
+    assert built == []
+
+
+@pytest.mark.usefixtures("legal")
+async def test_switched_off_the_sweep_releases_an_active_timer_without_mail(
+    sweeping: async_sessionmaker[AsyncSession],
+    session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Оба рубильника выключили, а лид на таймере: строку снимает разбор мёртвых без почты — лид
+    снова ждёт человека, а не висит припаркованным, пока рубильник не включат."""
+    lead = await parked(session, Kind.TIMER)
+    _switched_off(monkeypatch)
+    built = _mail(monkeypatch)
+
+    with caplog.at_level(logging.INFO, logger=lead_letter_jobs.__name__):
+        await reaper._release_lead_letters(sweeping)
+
+    assert built == []
+    await session.refresh(lead.row)
+    assert (lead.row.state, lead.row.reason) == (State.CANCELLED, SWITCHED_OFF)
+    await session.refresh(lead.reply)
+    assert (lead.reply.reviewed_at, lead.reply.decision) == (None, None)
+    assert await state(session, lead.thread) is ThreadState.LEAD
+    said = "письма лиду: заведено 0, ушло 0, снято 1, остановлено 0, истекло 0"
+    assert said in caplog.text
+
+
+async def test_with_a_switch_on_the_sweep_leaves_the_rows_to_the_pass(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(lead_letters_cfg, "CLARIFY_ENABLED", False)
+    monkeypatch.setattr(lead_letters_cfg, "REMINDER_ENABLED", True)
+
+    async def no_release(_factory: object) -> None:
+        raise AssertionError("разбор снимает строки при включённом рубильнике — это дело прохода")
+
+    monkeypatch.setattr(lead_letter_jobs, "release_pass", no_release)
+
+    await reaper._release_lead_letters(async_sessionmaker())
+
+
+async def test_a_falling_release_does_not_fail_the_sweep(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    _switched_off(monkeypatch)
+
+    async def falling(_factory: object) -> None:
+        raise RuntimeError("база не ответила")
+
+    monkeypatch.setattr(lead_letter_jobs, "release_pass", falling)
+
+    await reaper._release_lead_letters(async_sessionmaker())
+
+    assert "строки писем лиду не сняты" in caplog.text
+
+
 async def test_without_rows_no_mail_is_built(
-    engine: _Engine, monkeypatch: pytest.MonkeyPatch
+    own_engine: _Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(lead_letters_cfg, "CLARIFY_ENABLED", True)
     built = _mail(monkeypatch)
@@ -98,12 +209,12 @@ async def test_without_rows_no_mail_is_built(
     await lead_letter_jobs.run_pass()
 
     assert built == []
-    assert engine.disposed is True
+    assert own_engine.disposed is True
 
 
 @pytest.mark.usefixtures("legal")
 async def test_rows_go_through_the_pass_and_the_result_is_logged(
-    engine: _Engine,
+    own_engine: _Engine,
     session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -118,4 +229,4 @@ async def test_rows_go_through_the_pass_and_the_result_is_logged(
     assert len(mail.seen) == 1
     said = "письма лиду: заведено 1, ушло 1, снято 0, остановлено 0, истекло 0"
     assert said in caplog.text
-    assert engine.disposed is True
+    assert own_engine.disposed is True

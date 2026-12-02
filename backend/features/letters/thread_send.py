@@ -115,8 +115,10 @@ async def _not_now(session: AsyncSession, message: MessageModel, now: datetime) 
     return None
 
 
-async def _stop(session: AsyncSession, message: MessageModel, why: str) -> None:
-    """Снять письмо из очереди с причиной — только если оно всё ещё там (`settle.leave`)."""
+async def stop(session: AsyncSession, message: MessageModel, why: str) -> None:
+    """Снять письмо из очереди с причиной — только если оно всё ещё там (`settle.leave`). Без
+    фиксации. Им снимает и `attempt`, когда переписку ведёт человек, и тот, кто снимает своё
+    письмо без попытки отправки (письма лиду при выключенном рубильнике)."""
     await settle.leave(
         session,
         message,
@@ -144,7 +146,7 @@ async def attempt(
     фиксируется: вызывающий фиксирует его вместе со строкой решения (захват и «ушло» `Sending`
     фиксирует сам)."""
     if held is not None:
-        await _stop(session, message, held)
+        await stop(session, message, held)
         return held
     try:
         waiting = await _not_now(session, message, now)
@@ -155,7 +157,7 @@ async def attempt(
         # Стоп-лист после решения или ящик переписки удалили — ждать письму нечего.
         waiting = str(exc)
         logger.info("%s №%s снято — %s", kind_of(message.step), message.id, waiting)
-        await _stop(session, message, waiting)
+        await stop(session, message, waiting)
     except SendError as exc:
         waiting = str(exc)
         logger.info("%s №%s ждёт — %s", kind_of(message.step), message.id, waiting)

@@ -10,7 +10,7 @@
 
 **Рубильник вида выключен — строки вида, которые ещё ведут лида, снимаются**: письмо в очереди —
 тоже, метки вида снимаются (`lead_park.lift`), и лид снова ждёт человека. Ушедшее письмо остаётся,
-каким ушло.
+каким ушло. Выключены оба — проход только снимает (`release_off`): без писем и без почты.
 
 **Снято — по правилу письма лиду** (`lead_letter_held.held`): с того же сайта ответили, в диалоге
 решили или переписку ведут. Ждущие строки проход сверяет одним запросом на все (`moved`), а строку,
@@ -98,12 +98,12 @@ class Passed:
 
 
 @dataclass(slots=True)
-class _Steps:
-    """Что проход делает со строкой — по шагам, с фиксацией каждого. `moved` — куда пришли строки:
+class _Release:
+    """Снять строку — общее у прохода и у снятия при выключенных рубильниках: почты не нужно, письмо
+    из очереди снимается записью. С фиксацией каждой строки. `moved` — куда пришли строки:
     состояние → сколько."""
 
     session: AsyncSession
-    sending: Sending
     now: datetime
     moved: Counter[str] = field(default_factory=Counter)
 
@@ -112,7 +112,7 @@ class _Steps:
         снова ждёт человека (`lead_park.lift`)."""
         message = await self._letter(row)
         if message is not None and message.status is MessageStatus.QUEUED:
-            await thread_send.attempt(self.session, self.sending, message, now=self.now, held=why)
+            await thread_send.stop(self.session, message, why)
         row.state, row.reason, row.decided_at = state, why, self.now
         await lead_park.lift(self.session, row)
         await self.session.commit()
@@ -125,6 +125,18 @@ class _Steps:
             return None
         return await self.session.get(MessageModel, row.message_id)
 
+    async def switch_off(self, row: LeadLetterModel) -> str:
+        """Рубильник вида выключен — строка снята, лид снова ждёт человека."""
+        return await self.release(row, State.CANCELLED, SWITCHED_OFF)
+
+
+@dataclass(slots=True)
+class _Steps(_Release):
+    """Что проход делает со строкой — по шагам, с фиксацией каждого; письма уходят через
+    `sending`."""
+
+    sending: Sending = field(kw_only=True)
+
     async def _leading(self, row: LeadLetterModel) -> Talk | str:
         """Ответ строки с перепиской, если строка всё ещё ведёт лида; нет — строка снята, а вместо
         ответа — почему, словами."""
@@ -135,10 +147,6 @@ class _Steps:
         if why is not None:
             return await self.release(row, State.CANCELLED, why)
         return talk
-
-    async def switch_off(self, row: LeadLetterModel) -> str:
-        """Рубильник вида выключен — строка снята, лид снова ждёт человека."""
-        return await self.release(row, State.CANCELLED, SWITCHED_OFF)
 
     async def watch(self, row: LeadLetterModel) -> str:
         """Ждущая строка, у которой что-то случилось (`lead_letter_held.moved`), — по правилу."""
@@ -220,6 +228,8 @@ class _Steps:
         if message.status is MessageStatus.STOPPED:
             why = NOT_SENT.format(why=message.failure_reason or "письмо сняли")
             return await self.release(row, State.STOPPED, why)
+        # Ждёт и письмо снятому рекламодателю (`RemovedAdvertiserError`), как у переадресации:
+        # общий путь такой отказ не снимает, а держит письмо в очереди.
         row.reason = waiting or UNSURE
         await self.session.commit()
         return row.reason
@@ -237,11 +247,43 @@ def _bounced() -> ColumnElement[bool]:
     )
 
 
+async def _each(
+    session: AsyncSession,
+    statement: Select[tuple[int]],
+    step: Callable[[LeadLetterModel], Awaitable[str]],
+    *,
+    what: str,
+    limit: int,
+    tried: datetime | None = None,
+) -> dict[int, str]:
+    """Шаг прохода: до `limit` строк запроса `statement` по порядку — каждая через `step`."""
+    ids = await session.scalars(statement.order_by(LeadLetterModel.id).limit(limit))
+    failed = f"письма лиду: строка №%s — сбой на шаге «{what}»"
+    return await thread_send.each_row(
+        session, LeadLetterModel, ids.all(), step, failed=failed, tried=tried
+    )
+
+
+async def release_off(session: AsyncSession, *, now: datetime, limit: int) -> Passed:
+    """Снять до `limit` строк видов с выключенным рубильником, которые ещё ведут лида: письмо в
+    очереди снимается, лид снова ждёт человека. Без писем и без почты — так идёт и проход, когда
+    выключены оба рубильника (`workers/lead_letter_jobs.py`)."""
+    steps = _Release(session, now)
+    off = LeadLetterModel.kind.in_(kinds(on=False))
+    passed = Passed(moved=steps.moved)
+    passed.switched_off = await _each(
+        session, _rows(lead_park.active(), off), steps.switch_off, what="снятие", limit=limit
+    )
+    return passed
+
+
 async def run(session: AsyncSession, transports: Mail, *, now: datetime, limit: int) -> Passed:
-    """Один проход, каждый шаг — до `limit` строк: снять строки выключенных видов и ждущие, у
-    которых что-то случилось; ушедшие письма, которые не дошли, и истёкшие таймеры; завести письма,
-    чей срок наступил; отправить письма, которые ждут."""
-    steps = _Steps(session, Sending(session, transports, now=now), now)
+    """Один проход, каждый шаг — до `limit` строк: снять строки выключенных видов (`release_off`) и
+    ждущие, у которых что-то случилось; ушедшие письма, которые не дошли, и истёкшие таймеры;
+    завести письма, чей срок наступил; отправить письма, которые ждут."""
+    passed = await release_off(session, now=now, limit=limit)
+    sending = Sending(session, transports, now=now)
+    steps = _Steps(session, now, passed.moved, sending=sending)
 
     async def each(
         statement: Select[tuple[int]],
@@ -250,19 +292,12 @@ async def run(session: AsyncSession, transports: Mail, *, now: datetime, limit: 
         *,
         tried: datetime | None = None,
     ) -> dict[int, str]:
-        ids = await session.scalars(statement.order_by(LeadLetterModel.id).limit(limit))
-        failed = f"письма лиду: строка №%s — сбой на шаге «{what}»"
-        return await thread_send.each_row(
-            session, LeadLetterModel, ids.all(), step, failed=failed, tried=tried
-        )
+        return await _each(session, statement, step, what=what, limit=limit, tried=tried)
 
     on = LeadLetterModel.kind.in_(kinds(on=True))
-    off = LeadLetterModel.kind.in_(kinds(on=False))
     sent = (on, LeadLetterModel.state == State.SENT)
     due = LeadLetterModel.due_at <= now
     retry = or_(LeadLetterModel.tried_at.is_(None), LeadLetterModel.tried_at <= now - RETRY_AFTER)
-    passed = Passed(moved=steps.moved)
-    passed.switched_off = await each(_rows(lead_park.active(), off), steps.switch_off, "снятие")
     passed.watched = await each(
         lead_letter_held.moved().where(lead_park.active(), on), steps.watch, "сверка"
     )

@@ -433,6 +433,28 @@ class TestTheSwitch:
         assert lead.row.state == State.SENT
         assert await state(session, lead.thread) is ThreadState.LEAD_CLARIFIED
 
+    async def test_with_both_switches_off_release_stops_the_letter_without_mail(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Выключены оба рубильника — проход только снимает (`release_off`): письмо в очереди
+        снято записью, почты у такого прохода нет вовсе."""
+        lead = await parked(session, Kind.CLARIFY)
+        await run(session, now=SATURDAY)  # письмо заведено и ждёт понедельника
+        monkeypatch.setattr(lead_letters_cfg, "CLARIFY_ENABLED", False)
+        monkeypatch.setattr(lead_letters_cfg, "REMINDER_ENABLED", False)
+
+        passed = await lead_letter_send.release_off(
+            session, now=NEXT_MONDAY, limit=lead_letters_cfg.BATCH
+        )
+
+        assert passed.switched_off == {lead.thread: SWITCHED_OFF}
+        assert passed.moved == {State.CANCELLED: 1}
+        [letter] = await letters(session, CLARIFY_STEP)
+        assert (letter.status, letter.failure_reason) == (MessageStatus.STOPPED, SWITCHED_OFF)
+        await session.refresh(lead.row)
+        assert (lead.row.state, lead.row.decided_at) == (State.CANCELLED, NEXT_MONDAY)
+        assert await state(session, lead.thread) is ThreadState.LEAD
+
 
 @pytest.mark.usefixtures("legal")
 class TestTheTimer:

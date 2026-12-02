@@ -2407,14 +2407,14 @@
       "worst": "subject_of:76"
     },
     "backend/features/letters/lead_letter_held.py": {
-      "lines": 179,
+      "lines": 182,
       "complexity": 7,
-      "worst": "held:144"
+      "worst": "held:147"
     },
     "backend/features/letters/lead_letter_send.py": {
-      "lines": 277,
+      "lines": 312,
       "complexity": 8,
-      "worst": "_settle:204"
+      "worst": "_settle:212"
     },
     "backend/features/letters/lead_letter_texts.py": {
       "lines": 50,
@@ -2592,7 +2592,7 @@
       "worst": "subject:16"
     },
     "backend/features/letters/thread_send.py": {
-      "lines": 208,
+      "lines": 210,
       "complexity": 10,
       "worst": "box_refusal:70"
     },
@@ -4427,9 +4427,9 @@
       "worst": "_note_progress:48"
     },
     "backend/workers/lead_letter_jobs.py": {
-      "lines": 60,
-      "complexity": 5,
-      "worst": "run_pass:32"
+      "lines": 84,
+      "complexity": 3,
+      "worst": "_told:40"
     },
     "backend/workers/load_gate.py": {
       "lines": 308,
@@ -4442,9 +4442,9 @@
       "worst": "main:52"
     },
     "backend/workers/reaper.py": {
-      "lines": 466,
+      "lines": 485,
       "complexity": 4,
-      "worst": "_told:282"
+      "worst": "_release_lead_letters:286"
     },
     "backend/workers/redirect_jobs.py": {
       "lines": 58,

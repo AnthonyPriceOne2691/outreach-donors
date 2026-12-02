@@ -136,6 +136,9 @@ async def _replied(session: AsyncSession, talk: Talk) -> ReplyModel | None:
     bound = await session.scalar(_bound(talk.thread.domain_id, *after).order_by(*order).limit(1))
     if bound is not None:
         return bound
+    # Имя сайта — в ASCII (`xn--…` у IDN): адрес, чей домен записан письменностью, по концу имени не
+    # найдётся, и такой ответ без привязки строку не снимает. Пробел известный: сам ответ человек
+    # видит во вкладке «Не привязаны».
     site = normalize_host(talk.host) or talk.host.strip().lower()
     loose = await session.scalars(_unbound(site, *after).order_by(*order).limit(LOOSE))
     return next((one for one in loose if on_site(one.from_email or "", talk.host)), None)
