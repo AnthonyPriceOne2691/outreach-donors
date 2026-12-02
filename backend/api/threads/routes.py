@@ -30,6 +30,7 @@ from backend.api.letters.schemas import SendResult
 from backend.api.sales.close import release_answered
 from backend.api.sales.handoff import thread_handoff
 from backend.api.stage_access import THREADS, on_thread
+from backend.api.threads.auto_letters import LeadLetterCard
 from backend.api.threads.schemas import AnswerBody, RedirectCard, ThreadCard, ThreadView
 from backend.features.access.permissions import require_stage, visible_stages
 from backend.features.agent.drafting import (
@@ -56,6 +57,7 @@ from backend.features.letters.recheck_answer import prior_price
 from backend.features.letters.sending import Sending
 from backend.features.letters.transport_factory import Transports, in_use
 from backend.features.outreach.repository import OutreachRepository
+from backend.features.replies import lead_letter_shown
 from backend.features.replies.attachments import ReplyFiles
 from backend.features.replies.redirect_shown import shown
 from backend.shared.database.ids import storable
@@ -90,10 +92,11 @@ async def all_threads(
     `stage` — только этого этапа; `answered` — только с ответом (`true`) или без него
     (`false`, «Ждём ответа» на экране «Письма»). Без них — весь список, как прежде."""
     rows = await OutreachRepository(session).threads(stages=_stages(user, stage))
-    # Переадресация в диалогах рекламодателей — одним заходом на весь список (16.11.2026).
+    # Переадресация и письма лиду в диалогах рекламодателей — одним заходом на весь список.
     redirects = await shown(session)
+    lead_letters = await lead_letter_shown.shown(session)
     return [
-        ThreadCard.of(row, redirects.get(row.thread.id))
+        ThreadCard.of(row, redirects.get(row.thread.id), lead_letters.get(row.thread.id))
         for row in rows
         if answered is None or row.summary.answered is answered
     ]
@@ -124,6 +127,9 @@ async def one_thread(
     )
     # Переадресация в диалоге рекламодателя: что решено по ответу «пишите на …» (16.11.2026).
     view.card.redirect = RedirectCard.of((await shown(session, [thread_id])).get(thread_id))
+    # Письмо лиду без человека: уточнили предложение или лид на таймере — и что с письмом (02.12.2026).
+    lead_letter = (await lead_letter_shown.shown(session, [thread_id])).get(thread_id)
+    view.card.lead_letter = LeadLetterCard.of(lead_letter)
     # Передача лида телемаркетологу и её состояние — только у переписки продаж.
     view.handoff = await thread_handoff(session, detail.row.stage, thread_id)
     return view

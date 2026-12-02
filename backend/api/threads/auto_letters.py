@@ -1,12 +1,18 @@
-"""Карточки писем диалога, которые уходят без человека (02.12.2026): переадресация.
+"""Карточки писем диалога, которые уходят без человека (02.12.2026): переадресация и письмо лиду —
+уточнение предложения или таймер с напоминанием.
 
-Своим модулем: `schemas.py` у потолка длины. Имя — и из `schemas.py`, как до переезда.
+Своим модулем: `schemas.py` у потолка длины. Имя переадресации — и из `schemas.py`, как до переезда.
 """
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from pydantic import BaseModel
 
+from backend.features.replies.lead_letter_shown import Shown as LeadShown
+from backend.features.replies.lead_park import Kind as LeadKind
+from backend.features.replies.lead_park import State as LeadState
 from backend.features.replies.redirect_shown import Kind as RedirectKind
 from backend.features.replies.redirect_shown import Shown
 
@@ -40,4 +46,37 @@ class RedirectCard(BaseModel):
             reply_id=shown.reply_id,
             letter_id=shown.letter_id,
             note=shown.note,
+        )
+
+
+class LeadLetterCard(BaseModel):
+    """Письмо лиду без человека в диалоге рекламодателя (`replies/lead_letter_shown.py`,
+    02.12.2026): уточнение предложения или таймер «свяжемся позже» с одним напоминанием — что с ним
+    и почему. Слова — сервера, экран показывает их как есть: «Лид на таймере до 09.12 — напоминание
+    ждёт срока»."""
+
+    #: `clarify` — уточнение предложения; `timer` — таймер с напоминанием.
+    kind: LeadKind
+    #: `pending` — ждёт срока; `letter` — письмо ждёт отправки; `sent` — ушло; `expired` — на
+    #: напоминание не ответили; `cancelled` — снято; `stopped` — письмо не ушло или не дошло.
+    state: LeadState
+    words: str
+    #: Ответ, по которому лид припаркован: лента показывает строку под ним.
+    reply_id: int
+    #: Письмо строки — оно же в ленте переписки. Пусто — письма нет.
+    letter_id: int | None = None
+    #: Срок таймера. У уточнения пусто.
+    due_at: datetime | None = None
+
+    @classmethod
+    def of(cls, shown: LeadShown | None) -> LeadLetterCard | None:
+        if shown is None:
+            return None
+        return cls(
+            kind=shown.kind,
+            state=shown.state,
+            words=shown.words,
+            reply_id=shown.reply_id,
+            letter_id=shown.letter_id,
+            due_at=shown.due_at,
         )

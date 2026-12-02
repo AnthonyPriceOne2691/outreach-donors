@@ -288,6 +288,7 @@ export function ThreadPage({ salesPart: SalesPart }: Props = {}) {
         activeId={decided?.id ?? null}
         reviewable={reviewable}
         redirect={data.card.redirect ?? null}
+        leadLetter={data.card.lead_letter ?? null}
         sales={sales}
         onPick={setPicked}
         fill={split}

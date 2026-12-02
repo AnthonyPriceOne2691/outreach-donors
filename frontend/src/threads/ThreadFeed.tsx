@@ -28,26 +28,31 @@
  * **Почему ответ — автоответ — рядом со значком** (27.11.2026, `kind_reason`): правило разбора,
  * у подписи автомата — и заголовок. Заголовков письма в базе нет, и спорный автоответ иначе
  * проверить было нечем.
+ *
+ * **Письмо лиду без человека — строкой под ответом, по которому лид припаркован** (02.12.2026,
+ * `LeadLetterLine`): уточнили предложение или лид на таймере, до какого дня, ушло ли письмо, а
+ * снято или истекло — почему. Слова — сервера.
  */
 
 import { Badge, Button, Card, Group, ScrollArea, Stack, Text } from '@mantine/core';
-import { IconCheck, IconChecks, IconClock } from '@tabler/icons-react';
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 
 import { AgentDraftBanner } from '../agent/AgentDraftBanner';
-import { MESSAGE_STATUSES, REPLY_KINDS, SELLER_ANSWERS, THREAD_STATES } from '../api/labels';
+import { REPLY_KINDS, SELLER_ANSWERS, THREAD_STATES } from '../api/labels';
 import type { LetterDelivery } from '../api/delivery';
 import type { LetterWithFiles } from '../api/files';
 import { CLARIFY_STEP, REMINDER_STEP } from '../api/leadLetterTypes';
+import type { LeadLetterCard } from '../api/leadLetterTypes';
 import { PRICE_RECHECK_STEP } from '../api/priceRecheck';
 import { REDIRECT_STEP } from '../api/redirectTypes';
 import type { RedirectCard } from '../api/redirectTypes';
-import type { Corridor, IncomingCard, LetterCard, MessageStatus } from '../api/types';
+import type { Corridor, IncomingCard, LetterCard } from '../api/types';
 import { capitalized, formatDateTime, formatMoney } from '../format';
 import { shownAddress } from '../hostName';
-import { deliveryLine } from '../letters/deliveryLine';
 import { corridorText, readable, uniquenessText } from '../letters/letterText';
+import { DeliveryMark, DeliveryNote } from './DeliveryMarks';
 import { useBottomKept } from './feedBottom';
+import { LeadLetterLine } from './LeadLetterLine';
 import { leadDecided, leadPick, leadState } from './LeadRefuse';
 import { LetterFiles } from './LetterFiles';
 import { ReplyFiles } from './ReplyFiles';
@@ -59,28 +64,6 @@ const when = formatDateTime;
 /** Наше письмо в ленте: с файлами и с тем, что почта сказала о доставке. */
 type FeedLetter = LetterWithFiles & LetterDelivery;
 
-/** Одна галочка — принято платформой, две — доставлено; остальное — словами. */
-function DeliveryMark({ status }: { status: MessageStatus }) {
-  const said = MESSAGE_STATUSES[status];
-  if (status === 'delivered') return <IconChecks size={16} aria-label={said} />;
-  if (status === 'sent') return <IconCheck size={16} aria-label={said} />;
-  if (status === 'bounced') {
-    return (
-      <Badge variant="light" color="red" size="sm">
-        {said}
-      </Badge>
-    );
-  }
-  return (
-    <Group gap={4} wrap="nowrap">
-      <IconClock size={14} aria-hidden />
-      <Text size="xs" c="dimmed">
-        {said}
-      </Text>
-    </Group>
-  );
-}
-
 /** Чьё и какое письмо: первое, добивка, перезапрос цены, наш ответ на ответ собеседника, письмо
  *  на адрес, который назвал ответ, или письмо лиду без человека. У письма переадресации и писем
  *  лиду тоже есть ответ, на который они идут, — поэтому шаг проверяется раньше. */
@@ -91,17 +74,6 @@ export function letterTitle(letter: LetterCard): string {
   if (letter.answers_reply_id !== null) return 'наш ответ';
   if (letter.step === PRICE_RECHECK_STEP) return 'перезапрос цены';
   return letter.step === 0 ? 'первое письмо' : `добивка ${letter.step}`;
-}
-
-/** Доставка словами — под письмом, над временем и галочками: отсрочка, отказ, «дошло не сразу». */
-function DeliveryNote({ letter }: { letter: FeedLetter }) {
-  const line = deliveryLine(letter);
-  if (line === null) return null;
-  return (
-    <Text size="xs" c="dimmed" mt={4} data-delivery={line.tone}>
-      {line.text}
-    </Text>
-  );
 }
 
 interface OurProps {
@@ -405,6 +377,8 @@ interface FeedProps {
   reviewable: (reply: IncomingCard) => boolean;
   /** Переадресация диалога: у её письма в ленте — адрес, куда оно ушло. */
   redirect?: RedirectCard | null;
+  /** Письмо лиду без человека: строка — под ответом, по которому лид припаркован. */
+  leadLetter?: LeadLetterCard | null;
   sales: boolean;
   onPick: (replyId: number) => void;
   /** Лента забирает остаток колонки высотой окна (переписка рядом со списком,
@@ -421,6 +395,7 @@ export function ThreadFeed({
   activeId,
   reviewable,
   redirect = null,
+  leadLetter = null,
   sales,
   onPick,
   fill = false,
@@ -456,6 +431,7 @@ export function ThreadFeed({
               superseded={supersededNote(item.reply, incoming)}
               onPick={onPick}
             />
+            <LeadLetterLine card={leadLetter} replyId={item.reply.id} />
             {/* Черновик агента — сразу за ответом, на который он написан. */}
             <AgentDraftBanner replyId={item.reply.id} />
           </Fragment>

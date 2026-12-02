@@ -66,6 +66,7 @@ import { usePageParam } from '../components/PageSwitch';
 import { Seams } from '../components/Seams';
 import { formatMoney, formatNumber } from '../format';
 import { shownAddress } from '../hostName';
+import { LeadLetterBadge } from './LeadLetterLine';
 import { LeadsExport } from './LeadsExport';
 import { LIST_STEP, listScope, useListWindow } from './listWindow';
 import { RedirectBadge } from './RedirectLine';
@@ -162,6 +163,7 @@ function Row({ thread, to, active, part }: RowProps) {
           </Badge>
           {/* После метки состояния: она соседка адреса и держит правый край яруса. */}
           <RedirectBadge redirect={thread.redirect} />
+          <LeadLetterBadge thread={thread} />
         </Group>
         {price !== null && (
           <Text size="xs" className="threadRowPrice">
