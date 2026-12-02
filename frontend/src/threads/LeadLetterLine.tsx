@@ -13,7 +13,7 @@
 import { Badge, Group, Tooltip } from '@mantine/core';
 
 import type { LeadLetterCard, LeadLetterKind, LeadLetterState } from '../api/leadLetterTypes';
-import type { ThreadCard, ThreadState } from '../api/types';
+import type { ThreadCard } from '../api/types';
 import { AutoLetterWords } from './AutoLetterWords';
 
 interface Label {
@@ -76,15 +76,18 @@ export function LeadLetterLine({ card, replyId }: LineProps) {
 }
 
 /** Лид не ответил и на напоминание и снова ждёт человека: так диалог не отличить от свежего
- *  ответа — список говорит почему. Человек решил лид — метка своё отслужила. */
-function timedOut(card: LeadLetterCard, state: ThreadState): boolean {
-  return card.kind === 'timer' && card.state === 'expired' && state === 'lead';
+ *  ответа — список говорит почему. Человек решил лид — метка своё отслужила; лид ответил после
+ *  срока — ждёт человека уже из-за ответа, а не из-за таймера. */
+function timedOut(card: LeadLetterCard, thread: ThreadCard): boolean {
+  if (card.kind !== 'timer' || card.state !== 'expired' || thread.state !== 'lead') return false;
+  if (card.due_at === null || thread.last_reply_at === null) return true;
+  return Date.parse(thread.last_reply_at) <= Date.parse(card.due_at);
 }
 
 /** Строка списка: метка рядом с состоянием диалога, слова сервера — в подсказке. */
 export function LeadLetterBadge({ thread }: { thread: ThreadCard }) {
   const card = thread.lead_letter;
-  if (!card || !timedOut(card, thread.state)) return null;
+  if (!card || !timedOut(card, thread)) return null;
   return (
     <Tooltip label={card.words} multiline w={280} withArrow>
       <Badge

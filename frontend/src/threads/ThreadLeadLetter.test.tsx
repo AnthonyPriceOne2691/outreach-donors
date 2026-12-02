@@ -202,7 +202,8 @@ describe('письмо лиду в списке', () => {
   }
 
   it('лид не ответил на таймер и снова ждёт человека — метка после состояния, слова в подсказке', async () => {
-    openList([card('lead', TIMED_OUT)]);
+    // Последний ответ — тот, по которому лид встал на таймер: до срока ответа на напоминание.
+    openList([{ ...card('lead', TIMED_OUT), last_reply_at: '2026-12-02T08:00:00Z' }]);
 
     const row = (await screen.findByText('ads-site.example.test')).closest('a')!;
     const badge = within(row).getByLabelText('Лид не ответил на таймер');
@@ -212,9 +213,11 @@ describe('письмо лиду в списке', () => {
     expect(await screen.findByText(TIMED_OUT.words)).toBeInTheDocument();
   });
 
-  it('лид уже решил человек, таймер ещё идёт или письма лиду нет — метки нет', async () => {
+  it('лид уже решил человек, ответил после срока, таймер ещё идёт или письма лиду нет — метки нет', async () => {
+    const late = { ...card('lead', TIMED_OUT), last_reply_at: '2026-12-17T10:00:00Z' };
     openList([
       card('lead_taken', TIMED_OUT),
+      { ...late, id: 13, host: 'e.example.test' },
       { ...card('lead_timer', { ...TIMED_OUT, state: 'pending' }), id: 10, host: 'b.example.test' },
       { ...card('lead', { ...CLARIFIED, state: 'stopped' }), id: 11, host: 'c.example.test' },
       { ...card('lead', null), id: 12, host: 'd.example.test' },
