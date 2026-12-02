@@ -433,6 +433,25 @@ class TestTheSwitch:
         assert lead.row.state == State.SENT
         assert await state(session, lead.thread) is ThreadState.LEAD_CLARIFIED
 
+    async def test_a_sent_clarification_that_bounced_is_released_with_its_switch_off(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Уточнение ушло, его рубильник выключили, а отказ доставки пришёл потом: строку снимает и
+        выключенный вид — лид снова ждёт человека, а не висит «уточнили предложение»."""
+        lead = await parked(session, Kind.CLARIFY)
+        await run(session, now=LATER)
+        [letter] = await letters(session, CLARIFY_STEP)
+        letter.status = MessageStatus.BOUNCED
+        await session.commit()
+        monkeypatch.setattr(lead_letters_cfg, "CLARIFY_ENABLED", False)
+
+        passed = await run(session, now=LATER + timedelta(hours=1))
+
+        assert passed.bounced == {lead.thread: BOUNCED}
+        await session.refresh(lead.row)
+        assert (lead.row.state, lead.row.reason) == (State.STOPPED, BOUNCED)
+        assert await state(session, lead.thread) is ThreadState.LEAD
+
     async def test_with_both_switches_off_release_stops_the_letter_without_mail(
         self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
     ) -> None:

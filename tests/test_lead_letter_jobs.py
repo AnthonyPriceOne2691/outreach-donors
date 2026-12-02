@@ -16,14 +16,16 @@ from datetime import datetime, tzinfo
 
 import pytest
 from backend.config import lead_letters as lead_letters_cfg
+from backend.features.core.domain import MessageStatus
 from backend.features.letters import lead_letter_send
-from backend.features.letters.lead_letter_send import SWITCHED_OFF
+from backend.features.letters.chain import CLARIFY_STEP
+from backend.features.letters.lead_letter_send import BOUNCED, SWITCHED_OFF
 from backend.features.outreach.thread_state import ThreadState
 from backend.features.replies.lead_park import Kind, State
 from backend.workers import lead_letter_jobs, reaper
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from tests.test_lead_letter_send import LATER, legal, parked, state
+from tests.test_lead_letter_send import LATER, Lead, legal, letters, parked, run, state
 from tests.test_lead_redirect import Recording
 
 __all__ = ["legal"]  # фикстура письма — отсюда её видит pytest
@@ -169,6 +171,59 @@ async def test_switched_off_the_sweep_releases_an_active_timer_without_mail(
     assert await state(session, lead.thread) is ThreadState.LEAD
     said = "письма лиду: заведено 0, ушло 0, снято 1, остановлено 0, истекло 0"
     assert said in caplog.text
+
+
+async def _bounced_clarification(session: AsyncSession) -> Lead:
+    """Уточнение ушло — строка кончилась, других строк нет, — а отказ доставки пришёл потом."""
+    lead = await parked(session, Kind.CLARIFY)
+    await run(session, now=LATER)
+    [letter] = await letters(session, CLARIFY_STEP)
+    letter.status = MessageStatus.BOUNCED
+    await session.commit()
+    return lead
+
+
+@pytest.mark.usefixtures("legal")
+async def test_a_bounce_after_a_sent_clarification_is_the_pass_work(
+    own_engine: _Engine,
+    session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Других строк нет, а ушедшее уточнение не дошло: дешёвый вопрос прохода видит и такую строку —
+    лид снова ждёт человека, а не висит «уточнили предложение»."""
+    lead = await _bounced_clarification(session)
+    built = _mail(monkeypatch)
+
+    with caplog.at_level(logging.INFO, logger=lead_letter_jobs.__name__):
+        await lead_letter_jobs.run_pass()
+
+    assert len(built) == 1  # проход шёл: рубильник включён
+    await session.refresh(lead.row)
+    assert (lead.row.state, lead.row.reason) == (State.STOPPED, BOUNCED)
+    assert await state(session, lead.thread) is ThreadState.LEAD
+    said = "письма лиду: заведено 0, ушло 0, снято 0, остановлено 1, истекло 0"
+    assert said in caplog.text
+
+
+@pytest.mark.usefixtures("legal")
+async def test_switched_off_the_sweep_releases_a_sent_clarification_that_bounced(
+    sweeping: async_sessionmaker[AsyncSession],
+    session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Уточнение ушло, оба рубильника выключили, а отказ доставки пришёл потом: строку снимает
+    разбор мёртвых без почты — лид снова ждёт человека."""
+    lead = await _bounced_clarification(session)
+    _switched_off(monkeypatch)
+    built = _mail(monkeypatch)
+
+    await reaper._release_lead_letters(sweeping)
+
+    assert built == []
+    await session.refresh(lead.row)
+    assert (lead.row.state, lead.row.reason) == (State.STOPPED, BOUNCED)
+    assert await state(session, lead.thread) is ThreadState.LEAD
 
 
 async def test_with_a_switch_on_the_sweep_leaves_the_rows_to_the_pass(

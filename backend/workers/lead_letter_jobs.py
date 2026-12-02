@@ -2,7 +2,8 @@
 
 Идёт в процессе разбора (`workers/reaper.py`) своим циклом, как вид ответа. Своя у прохода только
 проводка: база, почта и рубильники (`OUTREACH_ADVERTISER_CLARIFY`, `OUTREACH_ADVERTISER_REMINDER`).
-Оба выключены — цикл в базу не ходит; строк, которые ведут лида, нет — почты проход не собирает.
+Оба выключены — цикл в базу не ходит; строк, которые ведут лида или чьё письмо не дошло, нет —
+почты проход не собирает.
 
 **Оба рубильника выключены — строки всё равно снимаются** (`release_pass`): лид, которому писала
 система, снова ждёт человека, а не висит припаркованным, пока рубильник не включат. Снимает их проход
@@ -25,15 +26,15 @@ from backend.config import storage
 from backend.features.letters import lead_letter_send
 from backend.features.letters.lead_letter_send import Passed
 from backend.features.letters.transport_factory import Transports, in_use
-from backend.features.replies import lead_park
 from backend.features.replies.lead_park import State
 
 logger = logging.getLogger(__name__)
 
 
 async def _anything(session: AsyncSession) -> bool:
-    """Есть ли проходу работа: строка ещё ведёт лида. Дешёвый вопрос до почты."""
-    found = await session.scalar(select(exists().where(lead_park.active())))
+    """Есть ли проходу работа: строка ещё ведёт лида или её ушедшее письмо не дошло
+    (`lead_letter_send.in_work`). Дешёвый вопрос до почты."""
+    found = await session.scalar(select(exists().where(lead_letter_send.in_work())))
     return bool(found)
 
 
@@ -74,8 +75,9 @@ async def run_pass() -> None:
 
 
 async def release_pass(factory: async_sessionmaker[AsyncSession]) -> None:
-    """Оба рубильника выключены: строки, которые ещё ведут лида, — снять (`release_off`), без писем
-    и без почты. Сессия — из фабрики разбора мёртвых; строк нет — один вопрос к базе."""
+    """Оба рубильника выключены: строки, которые ещё ведут лида или чьё письмо не дошло, — снять
+    (`release_off`), без писем и без почты. Сессия — из фабрики разбора мёртвых; строк нет — один
+    вопрос к базе."""
     async with factory() as session:
         if not await _anything(session):
             return

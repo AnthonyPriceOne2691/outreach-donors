@@ -2412,9 +2412,9 @@
       "worst": "held:147"
     },
     "backend/features/letters/lead_letter_send.py": {
-      "lines": 312,
+      "lines": 323,
       "complexity": 8,
-      "worst": "_settle:212"
+      "worst": "_settle:215"
     },
     "backend/features/letters/lead_letter_texts.py": {
       "lines": 50,
@@ -4427,9 +4427,9 @@
       "worst": "_note_progress:48"
     },
     "backend/workers/lead_letter_jobs.py": {
-      "lines": 84,
+      "lines": 86,
       "complexity": 3,
-      "worst": "_told:40"
+      "worst": "_told:41"
     },
     "backend/workers/load_gate.py": {
       "lines": 308,

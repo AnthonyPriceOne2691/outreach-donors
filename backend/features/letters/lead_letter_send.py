@@ -12,6 +12,9 @@
 тоже, метки вида снимаются (`lead_park.lift`), и лид снова ждёт человека. Ушедшее письмо остаётся,
 каким ушло. Выключены оба — проход только снимает (`release_off`): без писем и без почты.
 
+**Отказ доставки ушедшего письма — работа прохода при любом рубильнике** (`in_work`): ушедшее
+уточнение строку кончает, но не дошло — лид снова ждёт человека, а не висит «уточнили предложение».
+
 **Снято — по правилу письма лиду** (`lead_letter_held.held`): с того же сайта ответили, в диалоге
 решили или переписку ведут. Ждущие строки проход сверяет одним запросом на все (`moved`), а строку,
 у которой что-то случилось, и строку, за которую берётся, — по правилу.
@@ -41,7 +44,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from sqlalchemy import ColumnElement, Select, exists, or_, select
+from sqlalchemy import ColumnElement, Select, and_, exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.config import lead_letters as cfg
@@ -129,6 +132,10 @@ class _Release:
         """Рубильник вида выключен — строка снята, лид снова ждёт человека."""
         return await self.release(row, State.CANCELLED, SWITCHED_OFF)
 
+    async def bounce(self, row: LeadLetterModel) -> str:
+        """Ушедшее письмо строки не дошло — остановлено, лид снова ждёт человека."""
+        return await self.release(row, State.STOPPED, BOUNCED)
+
 
 @dataclass(slots=True)
 class _Steps(_Release):
@@ -152,10 +159,6 @@ class _Steps(_Release):
         """Ждущая строка, у которой что-то случилось (`lead_letter_held.moved`), — по правилу."""
         found = await self._leading(row)
         return found if isinstance(found, str) else LEADS
-
-    async def bounce(self, row: LeadLetterModel) -> str:
-        """Ушедшее письмо строки не дошло — остановлено, лид снова ждёт человека."""
-        return await self.release(row, State.STOPPED, BOUNCED)
 
     async def expire(self, row: LeadLetterModel) -> str:
         """Таймер: и на напоминание ответа нет — строка истекла, лид снова ждёт человека."""
@@ -247,6 +250,12 @@ def _bounced() -> ColumnElement[bool]:
     )
 
 
+def in_work() -> ColumnElement[bool]:
+    """Строка — дело прохода: ещё ведёт лида (`lead_park.active`) — или её письмо ушло, а отказ
+    доставки пришёл после. Ушедшее уточнение строку кончает, но не дошло — лид снова ждёт человека."""
+    return or_(lead_park.active(), and_(LeadLetterModel.state == State.SENT, _bounced()))
+
+
 async def _each(
     session: AsyncSession,
     statement: Select[tuple[int]],
@@ -265,15 +274,17 @@ async def _each(
 
 
 async def release_off(session: AsyncSession, *, now: datetime, limit: int) -> Passed:
-    """Снять до `limit` строк видов с выключенным рубильником, которые ещё ведут лида: письмо в
-    очереди снимается, лид снова ждёт человека. Без писем и без почты — так идёт и проход, когда
-    выключены оба рубильника (`workers/lead_letter_jobs.py`)."""
+    """Снять до `limit` строк видов с выключенным рубильником, которые ещё ведут лида, — и тех, чьё
+    ушедшее письмо не дошло: письмо в очереди снимается, лид снова ждёт человека. Без писем и без
+    почты — так идёт и проход, когда выключены оба рубильника (`workers/lead_letter_jobs.py`)."""
     steps = _Release(session, now)
     off = LeadLetterModel.kind.in_(kinds(on=False))
     passed = Passed(moved=steps.moved)
     passed.switched_off = await _each(
         session, _rows(lead_park.active(), off), steps.switch_off, what="снятие", limit=limit
     )
+    gone = _rows(off, LeadLetterModel.state == State.SENT, _bounced())
+    passed.bounced = await _each(session, gone, steps.bounce, what="отказ доставки", limit=limit)
     return passed
 
 
@@ -301,7 +312,7 @@ async def run(session: AsyncSession, transports: Mail, *, now: datetime, limit: 
     passed.watched = await each(
         lead_letter_held.moved().where(lead_park.active(), on), steps.watch, "сверка"
     )
-    passed.bounced = await each(_rows(*sent, _bounced()), steps.bounce, "отказ доставки")
+    passed.bounced |= await each(_rows(*sent, _bounced()), steps.bounce, "отказ доставки")
     timer = LeadLetterModel.kind == Kind.TIMER
     passed.expired = await each(_rows(*sent, timer, due), steps.expire, "срок таймера")
     pending = LeadLetterModel.state == State.PENDING
