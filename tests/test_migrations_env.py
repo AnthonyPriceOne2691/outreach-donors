@@ -57,4 +57,4 @@ def test_online_reads_the_head_as_the_owner(monkeypatch: pytest.MonkeyPatch) -> 
     command.current(config)
 
     assert config.get_main_option("sqlalchemy.url") == TEST_DSN
-    assert "b112b69c36cb (head)" in buffer.getvalue()  # pragma: allowlist secret
+    assert "35fe212c7c8b (head)" in buffer.getvalue()  # pragma: allowlist secret

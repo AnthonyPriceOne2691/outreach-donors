@@ -1016,6 +1016,11 @@
       "complexity": 0,
       "worst": "—"
     },
+    "backend/config/lead_letters.py": {
+      "lines": 113,
+      "complexity": 0,
+      "worst": "—"
+    },
     "backend/config/llm.py": {
       "lines": 188,
       "complexity": 2,
@@ -1422,7 +1427,7 @@
       "worst": "zone_name:80"
     },
     "backend/features/core/domain.py": {
-      "lines": 391,
+      "lines": 402,
       "complexity": 0,
       "worst": "—"
     },
@@ -1442,12 +1447,12 @@
       "worst": "refusal:214"
     },
     "backend/features/core/models/__init__.py": {
-      "lines": 149,
+      "lines": 151,
       "complexity": 0,
       "worst": "—"
     },
     "backend/features/core/models/_mixins.py": {
-      "lines": 81,
+      "lines": 99,
       "complexity": 2,
       "worst": "sql_enum:16"
     },
@@ -1496,6 +1501,11 @@
       "complexity": 0,
       "worst": "—"
     },
+    "backend/features/core/models/lead_letter.py": {
+      "lines": 59,
+      "complexity": 0,
+      "worst": "—"
+    },
     "backend/features/core/models/ops.py": {
       "lines": 273,
       "complexity": 2,
@@ -1512,7 +1522,7 @@
       "worst": "—"
     },
     "backend/features/core/models/redirect.py": {
-      "lines": 62,
+      "lines": 56,
       "complexity": 0,
       "worst": "—"
     },
@@ -2292,9 +2302,9 @@
       "worst": "build:233"
     },
     "backend/features/letters/chain.py": {
-      "lines": 128,
-      "complexity": 5,
-      "worst": "kind_of:63"
+      "lines": 143,
+      "complexity": 3,
+      "worst": "kind_of:80"
     },
     "backend/features/letters/compose.py": {
       "lines": 366,
@@ -2391,10 +2401,15 @@
       "complexity": 4,
       "worst": "sender_domain:62"
     },
+    "backend/features/letters/lead_letter_texts.py": {
+      "lines": 50,
+      "complexity": 1,
+      "worst": "clarify:42"
+    },
     "backend/features/letters/mailbox.py": {
-      "lines": 342,
+      "lines": 346,
       "complexity": 7,
-      "worst": "spent_words:168"
+      "worst": "spent_words:170"
     },
     "backend/features/letters/masking.py": {
       "lines": 266,
@@ -2582,9 +2597,9 @@
       "worst": "difference:48"
     },
     "backend/features/letters/unknown_outcome.py": {
-      "lines": 440,
+      "lines": 445,
       "complexity": 6,
-      "worst": "_back:342"
+      "worst": "_back:344"
     },
     "backend/features/letters/unsubscribe.py": {
       "lines": 165,
@@ -2865,6 +2880,11 @@
       "lines": 318,
       "complexity": 8,
       "worst": "_card:132"
+    },
+    "backend/features/replies/lead_park.py": {
+      "lines": 49,
+      "complexity": 0,
+      "worst": "—"
     },
     "backend/features/replies/lead_redirect.py": {
       "lines": 220,

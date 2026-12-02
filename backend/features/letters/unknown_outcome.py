@@ -62,10 +62,12 @@ from backend.features.letters import settle
 from backend.features.letters.chain import (
     ANSWER_STEP,
     CHAINABLE,
+    CLARIFY_STEP,
     FIRST_STEP,
     MAX_STEPS,
     RECHECK_STEP,
     REDIRECT_STEP,
+    REMINDER_STEP,
     kind_of,
 )
 from backend.features.letters.draft import split_audience
@@ -415,6 +417,9 @@ _OWN_PATH = {
     REDIRECT_STEP: (
         "письмо на адрес из ответа не ушло и ждёт: его снова отправит проход переадресации"
     ),
+    # Письма лиду рекламодателя без человека (`replies/lead_park.py`) — тоже своим проходом.
+    CLARIFY_STEP: "уточнение предложения не ушло и ждёт: его снова отправит проход писем лиду",
+    REMINDER_STEP: "напоминание по таймеру не ушло и ждёт: его снова отправит проход писем лиду",
 }
 
 

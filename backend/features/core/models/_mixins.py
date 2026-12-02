@@ -52,6 +52,24 @@ class SetByMixin:
     )
 
 
+class ReplyRowMixin:
+    """Строка решения по одному ответу человека в переписке: на ответ — одна строка.
+
+    Одна пара у переадресации (`lead_redirects`) и писем лиду (`lead_letters`): строка уходит
+    вместе с ответом и с перепиской (каскад), а повторный проход по тому же ответу второй строки не
+    заведёт — `reply_id` уникален. Внешние ключи — через `declared_attr`, как у `SetByMixin`."""
+
+    @declared_attr
+    def reply_id(cls) -> Mapped[int]:  # noqa: N805 — declared_attr зовётся на классе
+        return mapped_column(
+            ForeignKey("replies.id", ondelete="CASCADE"), nullable=False, unique=True
+        )
+
+    @declared_attr
+    def thread_id(cls) -> Mapped[int]:  # noqa: N805 — declared_attr зовётся на классе
+        return mapped_column(ForeignKey("threads.id", ondelete="CASCADE"), nullable=False)
+
+
 class ContactAttemptMixin:
     """Исход поиска адреса у роли домена — одна схема на все очереди.
 
