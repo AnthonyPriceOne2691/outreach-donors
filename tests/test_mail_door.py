@@ -90,6 +90,8 @@ CREATE = {
     "первым письмом",
     "backend/features/letters/redirect_letter.py": "письмо на адрес из ответа рекламодателя — "
     "шагом переписки (`chain.REDIRECT_STEP`), уходит через `Sending`",
+    "backend/features/letters/lead_letter.py": "письмо лиду без человека — уточнение или "
+    "напоминание шагом переписки, уходит через `Sending`",
     "backend/features/sales/queue.py": "первые письма продаж — сборка очереди продаж",
     "backend/cli/demo_data.py": "`demo-seed` — выдуманная переписка для экранов",
 }

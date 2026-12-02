@@ -42,7 +42,10 @@
 
 Письма, отбитые молчащим DNS получателя (`features/letters/dns_return.py`), возвращаются проходом
 разбора мёртвых, а не своим циклом: разбор — это он и есть, нужна сессия раз в несколько минут. Реже
-прохода, раз в десять минут (`Sparse`); упал возврат — разбор прогонов это не задевает.
+прохода, раз в десять минут (`Sparse`); упал возврат — разбор прогонов это не задевает. Тем же
+проходом снимаются строки писем лиду без человека, когда оба их рубильника выключены
+(`workers/lead_letter_jobs.release_pass`): цикл писем лиду тогда в базу не ходит, а лид снова ждёт
+человека.
 
 Неудачи проходов продаж — тревога продаж, а не здоровье процесса (`features/sales/loops.own`):
 иначе сломанная автосборка делала бы «нездоровым» процесс, где живёт сторож тишины. Зависший
@@ -62,6 +65,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from backend.config import lead_letters as lead_letters_cfg
 from backend.config import outreach as outreach_cfg
 from backend.config import redirect as redirect_cfg
 from backend.config import reply_kind as reply_kind_cfg
@@ -245,6 +249,7 @@ async def sweep() -> None:
             )
         await _return_dns_letters(factory)
         await _expire_model_holds(factory)
+        await _release_lead_letters(factory)
     finally:
         await engine.dispose()
 
@@ -276,6 +281,20 @@ async def _expire_model_holds(factory: async_sessionmaker[Any]) -> None:
             await session.commit()
     except Exception:
         logger.exception("Разбор: резервы вызовов модели не переведены в оценку — повторит проход")
+
+
+async def _release_lead_letters(factory: async_sessionmaker[Any]) -> None:
+    """Оба рубильника писем лиду выключены — строки, которые ещё ведут лида, снимаются без писем и
+    почты (`lead_letter_jobs.release_pass`): один вопрос к базе, есть ли такие. Хоть один включён —
+    снимает сам проход писем. Упало снятие — строка журнала, а не неудача разбора."""
+    if lead_letters_cfg.CLARIFY_ENABLED or lead_letters_cfg.REMINDER_ENABLED:
+        return
+    try:
+        from backend.workers.lead_letter_jobs import release_pass  # noqa: PLC0415 — лениво
+
+        await release_pass(factory)
+    except Exception:
+        logger.exception("Разбор: строки писем лиду не сняты — следующий проход повторит")
 
 
 def _told(what: str, outcome: Recovery) -> None:
@@ -408,6 +427,18 @@ async def reply_kind() -> None:
     await run_pass()
 
 
+async def lead_letters() -> None:
+    """Проход писем лиду рекламодателя без человека (`workers/lead_letter_jobs.py`, 02.12.2026):
+    рубильники (`OUTREACH_ADVERTISER_CLARIFY`, `OUTREACH_ADVERTISER_REMINDER`) — до импорта, оба
+    выключены — цикл не грузит ни почту, ни базу: строки, которые ещё ведут лида, снимает разбор
+    (`_release_lead_letters`)."""
+    if not (lead_letters_cfg.CLARIFY_ENABLED or lead_letters_cfg.REMINDER_ENABLED):
+        return
+    from backend.workers.lead_letter_jobs import run_pass  # noqa: PLC0415 — лениво
+
+    await run_pass()
+
+
 async def _sales_loop(interval: float, work: Pass, name: str) -> None:
     """Цикл продаж: неудачи прохода — тревога продаж, а не здоровье процесса (`sales/loops.own`).
     Память цикла — модуль продаж, лениво, первым проходом и одна на цикл: сломан его импорт —
@@ -439,6 +470,7 @@ async def _loops() -> None:
         _sales_loop(plan_cfg.PASS_SEC, plan_conveyor, "Конвейер плана работ"),
         every(outreach_cfg.AUTOSEND_PASS_SEC, queue_autosend, name="Очередь писем уходит сама"),
         every(reply_kind_cfg.PASS_SEC, reply_kind, name="Вид ответа рекламодателя"),
+        every(lead_letters_cfg.PASS_SEC, lead_letters, name="Письма лиду без человека"),
     )
 
 

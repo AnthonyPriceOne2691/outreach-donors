@@ -2401,6 +2401,21 @@
       "complexity": 4,
       "worst": "sender_domain:62"
     },
+    "backend/features/letters/lead_letter.py": {
+      "lines": 109,
+      "complexity": 4,
+      "worst": "subject_of:76"
+    },
+    "backend/features/letters/lead_letter_held.py": {
+      "lines": 182,
+      "complexity": 7,
+      "worst": "held:147"
+    },
+    "backend/features/letters/lead_letter_send.py": {
+      "lines": 323,
+      "complexity": 8,
+      "worst": "_settle:215"
+    },
     "backend/features/letters/lead_letter_texts.py": {
       "lines": 50,
       "complexity": 1,
@@ -2577,7 +2592,7 @@
       "worst": "subject:16"
     },
     "backend/features/letters/thread_send.py": {
-      "lines": 208,
+      "lines": 210,
       "complexity": 10,
       "worst": "box_refusal:70"
     },
@@ -2887,9 +2902,9 @@
       "worst": "_card:142"
     },
     "backend/features/replies/lead_park.py": {
-      "lines": 49,
-      "complexity": 0,
-      "worst": "—"
+      "lines": 107,
+      "complexity": 4,
+      "worst": "lift:81"
     },
     "backend/features/replies/lead_redirect.py": {
       "lines": 222,
@@ -4411,6 +4426,11 @@
       "complexity": 3,
       "worst": "_note_progress:48"
     },
+    "backend/workers/lead_letter_jobs.py": {
+      "lines": 86,
+      "complexity": 3,
+      "worst": "_told:41"
+    },
     "backend/workers/load_gate.py": {
       "lines": 308,
       "complexity": 8,
@@ -4422,9 +4442,9 @@
       "worst": "main:52"
     },
     "backend/workers/reaper.py": {
-      "lines": 453,
+      "lines": 485,
       "complexity": 4,
-      "worst": "_told:281"
+      "worst": "_release_lead_letters:286"
     },
     "backend/workers/redirect_jobs.py": {
       "lines": 58,

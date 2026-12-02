@@ -122,6 +122,7 @@ def test_main_runs_all_loops(monkeypatch: pytest.MonkeyPatch) -> None:
         "Конвейер плана работ",
         "Очередь писем уходит сама",
         "Вид ответа рекламодателя",
+        "Письма лиду без человека",
     ]
 
 
