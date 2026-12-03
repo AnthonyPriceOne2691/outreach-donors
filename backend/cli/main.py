@@ -39,6 +39,8 @@ from backend.cli.judge_backfill import add_parser as add_backfill_parser
 from backend.cli.judge_backfill import cmd_judge_backfill
 from backend.cli.keywords_pool import add_parser as add_keywords_parser
 from backend.cli.keywords_pool import cmd_keywords
+from backend.cli.lead_letters import add_parser as add_lead_letters_parser
+from backend.cli.lead_letters import cmd_lead_letters
 from backend.cli.lead_redirect import add_parser as add_lead_redirect_parser
 from backend.cli.lead_redirect import cmd_lead_redirect
 from backend.cli.letters_queue import COMMANDS as LETTERS_COMMANDS
@@ -385,6 +387,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_advertisers_parser(sub)
     add_letters_parser(sub)
     add_lead_redirect_parser(sub)
+    add_lead_letters_parser(sub)
     add_senders_parser(sub)
     add_domains_parser(sub)
     add_mail_test_parser(sub)
@@ -452,6 +455,7 @@ _COMMANDS: dict[str, Callable[[argparse.Namespace], Coroutine[Any, Any, int]]] =
     "demo-seed": cmd_demo_seed,
     **LETTERS_COMMANDS,
     "lead-redirect": cmd_lead_redirect,
+    "lead-letters": cmd_lead_letters,
     "sender-add": cmd_sender_add,
     "sender-resume": cmd_sender_resume,
     "sender-cap": cmd_sender_cap,
