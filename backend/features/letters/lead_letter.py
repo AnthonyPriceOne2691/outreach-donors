@@ -55,6 +55,11 @@ _TEXTS: dict[Kind, Callable[[], Template]] = {
 _SUBJECT_CHARS = 512
 
 
+def approved(kind: Kind) -> bool:
+    """Утверждён ли текст письма вида (`lead_letter_texts.APPROVED`): нет — лид не паркуется."""
+    return lead_letter_texts.APPROVED[_KEY_WORDS[kind]]
+
+
 def letter_key(host: str, kind: Kind, thread_id: int) -> str:
     """Ключ письма вида `kind` в переписке: одно на переписку — повтор прохода второго не заводит."""
     return f"{Stage.ADVERTISERS.value}:{host}:{_KEY_WORDS[kind]}:{thread_id}"

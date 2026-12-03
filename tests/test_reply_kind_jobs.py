@@ -109,6 +109,7 @@ async def test_waiting_replies_go_to_the_model_and_the_result_is_logged(
     assert second.decision == ReplyDecision.REFUSED
     assert second.reviewed_by == lead_refusal.MODEL_BY
     assert (
-        "вид ответа: прочитано 2, в отказ 1, отказ не поставлен 0, спросить снова 0" in caplog.text
+        "вид ответа: прочитано 2, в отказ 1, отказ не поставлен 0, припарковано 0, спросить снова 0"
+        in caplog.text
     )
     assert engine.disposed is True

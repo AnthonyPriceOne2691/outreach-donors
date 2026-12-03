@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import update
+from sqlalchemy import ColumnElement, and_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.features.core.domain import ReplyDecision, ReplyKind
@@ -33,7 +33,7 @@ from backend.features.replies.lead_decision import MODEL_BY, parked
 from backend.features.replies.repository import ReplyRepository
 
 #: `MODEL_BY` живёт в `lead_decision.py` (его читает и репозиторий); имя — и отсюда, как до переезда.
-__all__ = ["MODEL_BY", "cover_earlier", "lift_model_marks", "refuse"]
+__all__ = ["MODEL_BY", "cover_earlier", "lift_model_marks", "refuse", "waiting_before"]
 
 
 async def refuse(
@@ -48,6 +48,19 @@ async def refuse(
     return moment
 
 
+def waiting_before(reply: ReplyModel) -> ColumnElement[bool]:
+    """Ранние ждущие ответы человека того же диалога, что `reply`. Их закрывает решение по `reply`
+    (`cover_earlier`), а письмо лиду без человека они держат: метка письма накрыла бы ранний вопрос
+    на срок письма (`lead_park.earlier_waiting`). Одно условие на оба пути."""
+    return and_(
+        ReplyModel.thread_id == reply.thread_id,
+        ReplyModel.id != reply.id,
+        ReplyModel.kind == ReplyKind.HUMAN,
+        ReplyModel.reviewed_at.is_(None),
+        ReplyModel.created_at <= reply.created_at,
+    )
+
+
 async def cover_earlier(session: AsyncSession, reply: ReplyModel) -> int:
     """Ранние ждущие ответы человека того же диалога — тем же решением, что у `reply` (взят или в
     отказе): «кто и когда» и слово решения. Сколько закрыто. Передачу в CRM это не ставит: её
@@ -56,13 +69,7 @@ async def cover_earlier(session: AsyncSession, reply: ReplyModel) -> int:
         return 0
     covered = await session.execute(
         update(ReplyModel)
-        .where(
-            ReplyModel.thread_id == reply.thread_id,
-            ReplyModel.id != reply.id,
-            ReplyModel.kind == ReplyKind.HUMAN,
-            ReplyModel.reviewed_at.is_(None),
-            ReplyModel.created_at <= reply.created_at,
-        )
+        .where(waiting_before(reply))
         .values(
             reviewed_by=reply.reviewed_by, reviewed_at=reply.reviewed_at, decision=reply.decision
         )
