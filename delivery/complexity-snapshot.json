@@ -1652,9 +1652,9 @@
       "worst": "_search:203"
     },
     "backend/features/crawl/auto_round_alarm.py": {
-      "lines": 95,
+      "lines": 120,
       "complexity": 8,
-      "worst": "alarm:66"
+      "worst": "_of_row:67"
     },
     "backend/features/crawl/auto_round_queue.py": {
       "lines": 148,

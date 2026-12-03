@@ -686,6 +686,55 @@ async def test_a_crash_is_written_into_the_round_and_alarmed(
     assert found.title == "Автокруг рекламодателей встал"
 
 
+async def test_a_round_whose_address_search_fell_is_alarmed_until_the_next_round(
+    session: AsyncSession, queue: FakeRound
+) -> None:
+    """Круг кончился «готово», а поиск адресов в нём упал (02.12.2026: тревоги не было) — та же
+    тревога круга своими словами, пока не начнётся следующий круг."""
+    await _bought(session, "fell.example.com")
+    await _on(session)
+    await _tick(session, queue)
+    queue.search_state = PassSeen("failed", error="техническая ошибка (InvalidURL)")
+    await _tick(session, queue, MORNING + timedelta(minutes=30))
+    await _tick(session, queue, MORNING + timedelta(minutes=31))
+    queue.built(MORNING + timedelta(minutes=40), prepared=0, waiting=0)
+    await _tick(session, queue, MORNING + timedelta(minutes=41))
+
+    row = await _round(session)
+    assert row is not None
+    assert row.status == Phase.DONE.value
+    found = await auto_round_alarm.alarm(session, MORNING + timedelta(hours=12))
+    assert found is not None
+    assert (found.code, found.title) == (auto_round_alarm.ALARM, auto_round_alarm.SEARCH_FELL)
+    assert found.detail == "Круг 05.11: поиск адресов — техническая ошибка (InvalidURL)"
+    assert found.concern == auto_round_alarm.SEARCH_FAILED
+
+    queue.search_state = queue.build_state = PassSeen("idle")
+    await _tick(session, queue, MORNING + timedelta(days=1))
+    assert await _round(session, DAY + timedelta(days=1)) is not None
+    assert await auto_round_alarm.alarm(session, MORNING + timedelta(days=1, minutes=1)) is None
+
+
+async def test_a_round_whose_search_ran_out_of_time_is_not_alarmed(
+    session: AsyncSession, queue: FakeRound
+) -> None:
+    """Поиск не уложился в срок ожидания: круг собрал тем, у кого адрес был, а поиск идёт —
+    это не упавший поиск, тревоги нет."""
+    await _bought(session, "slow.example.com")
+    await _on(session)
+    await _tick(session, queue)
+    await _tick(session, queue, MORNING + auto_round.SEARCH_WAIT + timedelta(minutes=1))
+    await _tick(session, queue, MORNING + auto_round.SEARCH_WAIT + timedelta(minutes=2))
+    queue.built(MORNING + auto_round.SEARCH_WAIT + timedelta(minutes=5), prepared=0, waiting=0)
+    await _tick(session, queue, MORNING + auto_round.SEARCH_WAIT + timedelta(minutes=6))
+
+    row = await _round(session)
+    assert row is not None
+    assert row.status == Phase.DONE.value
+    assert RoundReport.of(row.report).search_cut is True
+    assert await auto_round_alarm.alarm(session, MORNING + timedelta(hours=12)) is None
+
+
 # --- пропущенные даты и сторож ---------------------------------------------------------------------
 
 

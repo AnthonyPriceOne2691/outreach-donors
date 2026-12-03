@@ -7,6 +7,12 @@
 Повод для беспокойства есть всегда: письма рекламодателям сами не собрались и не ушли. Начался
 следующий круг или выключатель выключили — тревога проходит сама.
 
+**Упавший поиск адресов — тоже неудача круга** (03.12.2026). Круг 02.12 кончился «готово», хотя задача
+поиска в нём упала: письма собрались только тем, у кого адрес уже был, а тревоги не было — упавший
+поиск видели только на экране. Теперь поиск упал или очередь не ответила (`search_error` отчёта) —
+та же тревога круга, своими словами и пометкой (`SEARCH_FAILED`), до следующего круга. Поиск, не
+уложившийся в срок ожидания (`search_cut`), — не упавший: он идёт, и круг собрал тем, у кого адрес был.
+
 Своим модулем, без самого круга: сторож живёт в процессе разбора с тесным пределом памяти, и правило
 не должно тянуть за собой перевод, почту и очередь задач — только модели и расписание
 (`auto_round_report.py`).
@@ -24,8 +30,15 @@ from backend.features.core.domain import Stage
 from backend.features.core.llm_caps import MOSCOW
 from backend.features.core.models.advertiser import AutoRoundModel
 from backend.features.crawl import auto_round_switch
-from backend.features.crawl.auto_round_report import CATCH_UP_UNTIL, GOING, OVER, START, Phase
-from backend.features.ops.alarms import Alarm, cause
+from backend.features.crawl.auto_round_report import (
+    CATCH_UP_UNTIL,
+    GOING,
+    OVER,
+    START,
+    Phase,
+    RoundReport,
+)
+from backend.features.ops.alarms import Alarm, Concern, cause
 
 #: Круг стоит на шаге дольше этого — проход, который его ведёт, не работает: поиск ждут не дольше
 #: трёх часов, сборка с повторами укладывается в столько же.
@@ -38,14 +51,22 @@ NOT_DONE = cause(
     "посмотреть причину в «К письму» на «Рекламодателях»: кнопки там же, следующий круг начнётся сам",
 )
 NOT_STARTED = "Автокруг рекламодателей не начался"
+SEARCH_FELL = "Автокруг рекламодателей: поиск адресов упал"
+#: Пометка круга с упавшим поиском: письма собраны, но новые рекламодатели остались без адреса.
+SEARCH_FAILED = cause(
+    "письма круга собраны только тем, у кого адрес уже был: новым рекламодателям адрес не искали",
+    "посмотреть исход поиска под «ждут адреса» на «Рекламодателях»: «найти» повторит поиск, "
+    "следующий круг — тоже",
+)
 
 
-def _alarm(title: str, detail: str) -> Alarm:
-    return Alarm(code=ALARM, title=title, detail=detail, stage=Stage.ADVERTISERS, concern=NOT_DONE)
+def _alarm(title: str, detail: str, concern: Concern = NOT_DONE) -> Alarm:
+    return Alarm(code=ALARM, title=title, detail=detail, stage=Stage.ADVERTISERS, concern=concern)
 
 
 def _of_row(row: AutoRoundModel, moment: datetime) -> Alarm | None:
-    """Тревога по строке круга: упал, не начался или стоит на шаге дольше `STUCK_AFTER`."""
+    """Тревога по строке круга: упал, не начался, стоит на шаге дольше `STUCK_AFTER` — или в нём
+    упал поиск адресов."""
     if row.status == Phase.FAILED.value:
         return _alarm(
             "Автокруг рекламодателей встал", f"Круг {row.day:%d.%m} не дошёл до конца: {row.note}"
@@ -60,6 +81,10 @@ def _of_row(row: AutoRoundModel, moment: datetime) -> Alarm | None:
             f"Круг {row.day:%d.%m} {GOING.get(row.status, 'идёт')} дольше {hours} ч: проход, "
             "который его ведёт, похоже, не работает",
         )
+    error = RoundReport.of(row.report).search_error
+    if error and row.status != Phase.STOPPED.value:
+        detail = f"Круг {row.day:%d.%m}: поиск адресов — {error}"
+        return _alarm(SEARCH_FELL, detail, SEARCH_FAILED)
     return None
 
 
