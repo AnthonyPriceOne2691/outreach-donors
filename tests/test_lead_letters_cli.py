@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+from collections.abc import Awaitable, Callable
 from datetime import timedelta
 
 import pytest
@@ -17,10 +18,10 @@ from backend.cli import lead_letters as command
 from backend.config import lead_letters as lead_letters_cfg
 from backend.features.core.domain import ReplyDecision
 from backend.features.core.models.outreach import ReplyModel
-from backend.features.replies import lead_park, reply_kind_pass
+from backend.features.replies import reply_kind_pass
 from backend.features.replies.lead_decision import MODEL_BY
 from backend.features.replies.lead_park import Kind, State
-from backend.features.replies.repository import LeadError
+from backend.features.replies.repository import LeadError, ReplyRepository
 from sqlalchemy.ext.asyncio import AsyncSession
 from tests.test_lead_handoff import hook
 from tests.test_lead_letter_send import LATER_TEXT, THEIR_PRICE
@@ -76,6 +77,46 @@ class TestTheOldTail:
         assert command.when(looks[0], STALE_PASS).startswith("уйдёт ближайшим проходом")
         assert await rows(session) == []
         assert found[0].reply.reviewed_at is None
+
+    async def test_the_command_prints_the_preview_then_parks_the_named_thread(
+        self,
+        session: AsyncSession,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """Команда целиком, как её видит человек: предпросмотр — письмо, когда уйдёт, и готовая
+        строка для `--write`; запись по названной переписке — итог."""
+
+        async def here(work: Callable[[AsyncSession], Awaitable[int]]) -> int:
+            return await work(session)
+
+        monkeypatch.setattr(command, "in_session", here)
+        preview = argparse.Namespace(
+            write=False, threads="", all=False, limit=command.PREVIEW_LIMIT
+        )
+
+        assert await command.cmd_lead_letters(preview) == command.EXIT_OK
+        assert "«позже» нет" in capsys.readouterr().out
+
+        await _tail(session, THEIR_PRICE)
+        [found] = await command.waiting(session)
+
+        assert await command.cmd_lead_letters(preview) == command.EXIT_OK
+        said = capsys.readouterr().out
+        assert f"Переписка №{found.thread_id} · {found.host} · ответ №{found.reply.id}" in said
+        assert "— их прайс" in said
+        assert "→ уточнение: уйдёт ближайшим проходом писем" in said
+        assert "письмо встанет: 1 (уточнений 1, таймеров 0). Ничего не записано." in said
+        assert f"outreach lead-letters --write --threads {found.thread_id}" in said
+        assert await rows(session) == []
+
+        named = argparse.Namespace(
+            write=True, threads=str(found.thread_id), all=False, limit=command.PREVIEW_LIMIT
+        )
+        assert await command.cmd_lead_letters(named) == command.EXIT_OK
+        assert "Припарковано: 1 из 1." in capsys.readouterr().out
+        [row] = await rows(session)
+        assert row.kind == Kind.CLARIFY
 
     async def test_write_parks_it_once(self, session: AsyncSession) -> None:
         await _tail(session, THEIR_PRICE)
@@ -154,7 +195,7 @@ class TestTheOldTail:
         async def decided(_repository: object, _reply: ReplyModel) -> None:
             raise LeadError(words)
 
-        monkeypatch.setattr(lead_park.ReplyRepository, "open_lead", decided)
+        monkeypatch.setattr(ReplyRepository, "open_lead", decided)
 
         with caplog.at_level(logging.INFO, logger=command.__name__):
             done = await command.write(session, await command.waiting(session), now=STALE_PASS)

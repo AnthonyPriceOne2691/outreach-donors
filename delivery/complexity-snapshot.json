@@ -852,14 +852,19 @@
       "worst": "cmd_keywords:83"
     },
     "backend/cli/lead_letters.py": {
-      "lines": 234,
-      "complexity": 8,
-      "worst": "cmd_lead_letters:218"
+      "lines": 199,
+      "complexity": 6,
+      "worst": "_print_preview:164"
     },
     "backend/cli/lead_redirect.py": {
-      "lines": 233,
+      "lines": 208,
       "complexity": 11,
-      "worst": "look:125"
+      "worst": "look:100"
+    },
+    "backend/cli/lead_waiting.py": {
+      "lines": 65,
+      "complexity": 3,
+      "worst": "waiting:40"
     },
     "backend/cli/letters_queue.py": {
       "lines": 252,

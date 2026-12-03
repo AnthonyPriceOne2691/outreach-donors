@@ -26,20 +26,17 @@ from __future__ import annotations
 
 import argparse
 import logging
-from collections.abc import AsyncIterator, Sequence
-from contextlib import asynccontextmanager
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.cli import lead_waiting
+from backend.cli.lead_waiting import Waiting
+from backend.cli.prune import in_session
 from backend.config import lead_letters as cfg
-from backend.config import storage
-from backend.config.startup_checks import check_storage
-from backend.features.core.domain import ReplyKind, Stage
-from backend.features.core.models.domain import DomainModel
-from backend.features.core.models.outreach import CampaignModel, ReplyModel, ThreadModel
+from backend.features.core.models.outreach import ReplyModel
 from backend.features.replies import advertiser_reply, lead_park, reply_kind_pass
 from backend.features.replies.advertiser_reply import Read
 from backend.features.replies.repository import LeadError
@@ -69,49 +66,24 @@ def add_parser(sub: argparse._SubParsersAction) -> None:  # type: ignore[type-ar
         help="письма лиду без человека по ответам, уже ждущим человека: предпросмотр, "
         "с --write — парковка",
     )
-    command.add_argument("--threads", default="", help="номера переписок через запятую")
-    command.add_argument("--all", action="store_true", help="все ждущие переписки (с --write)")
-    command.add_argument(
-        "--write",
-        action="store_true",
-        help="припарковать: строка письма и метка; без него — только предпросмотр, ничего не пишет",
+    lead_waiting.add_arguments(
+        command,
+        write="припарковать: строка письма и метка; без него — только предпросмотр, ничего не пишет",
+        limit=PREVIEW_LIMIT,
     )
-    command.add_argument(
-        "--limit", type=int, default=PREVIEW_LIMIT, help="сколько ответов взять за раз"
-    )
-
-
-@dataclass(frozen=True, slots=True)
-class Waiting:
-    """Ответ человека рекламодателю, ждущий человека, с видом к письму в снимке прохода."""
-
-    reply: ReplyModel
-    thread_id: int
-    host: str
 
 
 async def waiting(
     session: AsyncSession, thread_ids: Sequence[int] = (), *, limit: int = PREVIEW_LIMIT
 ) -> list[Waiting]:
-    """Ждущие ответы с видом «их прайс» или «позже» — переписок `thread_ids` или все."""
-    statement = (
-        select(ReplyModel, ThreadModel.id, DomainModel.host)
-        .join(ThreadModel, ThreadModel.id == ReplyModel.thread_id)
-        .join(CampaignModel, CampaignModel.id == ThreadModel.campaign_id)
-        .join(DomainModel, DomainModel.id == ThreadModel.domain_id)
-        .where(
-            CampaignModel.stage == Stage.ADVERTISERS,
-            ReplyModel.kind == ReplyKind.HUMAN,
-            ReplyModel.reviewed_at.is_(None),
-            ReplyModel.model_parse["kind"].astext.in_(list(KIND_WORDS)),
-        )
-        .order_by(ThreadModel.id, ReplyModel.created_at, ReplyModel.id)
-        .limit(limit)
+    """Ждущие ответы с видом «их прайс» или «позже» в снимке прохода — переписок `thread_ids`
+    или все."""
+    return await lead_waiting.waiting(
+        session,
+        ReplyModel.model_parse["kind"].astext.in_(list(KIND_WORDS)),
+        thread_ids=thread_ids,
+        limit=limit,
     )
-    if thread_ids:
-        statement = statement.where(ThreadModel.id.in_(list(thread_ids)))
-    rows = (await session.execute(statement)).tuples().all()
-    return [Waiting(reply=reply, thread_id=thread, host=host) for reply, thread, host in rows]
 
 
 @dataclass(frozen=True, slots=True)
@@ -205,14 +177,16 @@ def _print_preview(looks: Sequence[Look], now: datetime) -> None:
         print(f"Припарковать: outreach lead-letters --write --threads {listed}")
 
 
-@asynccontextmanager
-async def _sessions() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
-    check_storage()
-    engine = create_async_engine(storage.DSN)
-    try:
-        yield async_sessionmaker(engine, expire_on_commit=False)
-    finally:
-        await engine.dispose()
+async def _run(session: AsyncSession, threads: Sequence[int], args: argparse.Namespace) -> int:
+    now = datetime.now(UTC)
+    found = await waiting(session, threads, limit=args.limit)
+    if not args.write:
+        _print_preview([await look(session, one, now) for one in found], now)
+        return EXIT_OK
+    done = await write(session, found, now=now)
+    _print([seen for seen, _ in done], now)
+    print(f"\nПрипарковано: {sum(parked for _, parked in done)} из {len(done)}.")
+    return EXIT_OK
 
 
 async def cmd_lead_letters(args: argparse.Namespace) -> int:
@@ -221,13 +195,4 @@ async def cmd_lead_letters(args: argparse.Namespace) -> int:
     if args.write and not (threads or args.all):
         print("С --write назовите переписки (--threads 12,15) или возьмите все (--all).")
         return EXIT_MISUSED
-    now = datetime.now(UTC)
-    async with _sessions() as factory, factory() as session:
-        found = await waiting(session, threads, limit=args.limit)
-        if not args.write:
-            _print_preview([await look(session, one, now) for one in found], now)
-            return EXIT_OK
-        done = await write(session, found, now=now)
-    _print([seen for seen, _ in done], now)
-    print(f"\nПрипарковано: {sum(parked for _, parked in done)} из {len(done)}.")
-    return EXIT_OK
+    return await in_session(lambda session: _run(session, threads, args))
