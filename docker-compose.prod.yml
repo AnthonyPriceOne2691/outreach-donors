@@ -54,6 +54,12 @@ services:
     command: >-
       postgres -c shared_buffers=1GB -c effective_cache_size=3GB
       -c max_connections=150 -c work_mem=16MB
+    # Общая память (/dev/shm) — 512 МБ против умолчания Docker в 64 МБ (03.12.2026): там
+    # Postgres держит сегменты параллельных запросов, и ночной разбор падал на «could not
+    # resize shared memory segment … No space left on device», хотя диск свободен. /dev/shm —
+    # память контейнера: вместе с `shared_buffers` и соединениями укладывается в `mem_limit`
+    # (`tests/test_deploy_hardening.py`). Смена тоже пересоздаёт контейнер базы.
+    shm_size: 512m
     mem_limit: 4g
     cpus: 2.0
     logging: &logs
