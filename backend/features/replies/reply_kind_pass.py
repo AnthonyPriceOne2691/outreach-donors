@@ -161,8 +161,11 @@ async def _refuse(session: AsyncSession, reply: ReplyModel, read: Read, now: dat
     return True
 
 
-def _gate(kind: lead_park.Kind, read: Read, reply: ReplyModel, now: datetime) -> str | None:
-    """Почему письмо вида `kind` не ставится по самому ответу и настройкам. `None` — ставится."""
+def _gate(
+    kind: lead_park.Kind, read: Read, reply: ReplyModel, now: datetime, *, tail: bool
+) -> str | None:
+    """Почему письмо вида `kind` не ставится по самому ответу и настройкам. `None` — ставится.
+    Хвост (`tail`, команда `outreach lead-letters`) свежесть не спрашивает: его берёт человек."""
     if not lead_letter_send.enabled(kind):
         return SWITCHED_OFF
     if not lead_letter.approved(kind):
@@ -170,7 +173,7 @@ def _gate(kind: lead_park.Kind, read: Read, reply: ReplyModel, now: datetime) ->
     if not read.sure:
         return UNSURE
     hours = lead_letters_cfg.FRESH_HOURS
-    if reply.created_at < now - timedelta(hours=hours):
+    if not tail and reply.created_at < now - timedelta(hours=hours):
         return STALE.format(hours=hours)
     return None
 
@@ -195,22 +198,32 @@ async def _thread_held(
     return await lead_letter_held.held(session, talk)
 
 
+async def letter_for(
+    session: AsyncSession, reply: ReplyModel, read: Read, now: datetime, *, tail: bool = False
+) -> tuple[lead_park.Kind | None, str | None]:
+    """Какое письмо встанет по ответу — или почему нет (`None`, `None` — вид к письму не ведёт).
+    Только чтение: ставит `_park`, а хвост — команда `outreach lead-letters`."""
+    kind = PARKS.get(read.kind) if read.kind is not None else None
+    if kind is None:
+        return None, None
+    why = _gate(kind, read, reply, now, tail=tail) or await _thread_held(session, reply, kind)
+    return (None, why) if why is not None else (kind, None)
+
+
 async def _park(
     session: AsyncSession, reply: ReplyModel, read: Read, now: datetime
 ) -> tuple[str | None, str | None]:
     """Лид — письму системы, если вид ответа к нему ведёт: вид письма словом строки — или почему не
     припаркован (`None`, `None` — вид к письму не ведёт)."""
-    kind = PARKS.get(read.kind) if read.kind is not None else None
+    kind, why = await letter_for(session, reply, read, now)
+    if kind is not None:
+        why = await _parked(session, reply, kind, now)
+    if why is not None:
+        wanted = PARKS.get(read.kind) if read.kind is not None else None
+        logger.info("вид ответа: ответ №%s — лид не паркую (%s): %s", reply.id, wanted, why)
+        return None, why
     if kind is None:
         return None, None
-    why = (
-        _gate(kind, read, reply, now)
-        or await _thread_held(session, reply, kind)
-        or await _parked(session, reply, kind, now)
-    )
-    if why is not None:
-        logger.info("вид ответа: ответ №%s — лид не паркую (%s): %s", reply.id, kind.value, why)
-        return None, why
     logger.info("вид ответа: ответ №%s — лид припаркован: %s", reply.id, kind.value)
     return kind.value, None
 

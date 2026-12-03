@@ -101,6 +101,20 @@ class Read:
     #: Ответ модели с версией подсказки и моделью.
     snapshot: dict[str, Any] = field(default_factory=dict)
 
+    @classmethod
+    def of_snapshot(cls, parse: dict[str, Any]) -> Read:
+        """Что модель сказала об ответе — из снимка прохода (`ReplyModel.model_parse`), без нового
+        вызова: дословная цитата лежит в снимке, только если стояла в ответе (`judged`)."""
+        raw = str(parse.get("kind") or "")
+        quote = parse.get("quote")
+        return cls(
+            kind=Kind(raw) if raw in Kind.__members__.values() else None,
+            quote=quote if isinstance(quote, str) and quote.strip() else None,
+            confidence=_confidence(parse.get("confidence")),
+            trouble=parse.get("trouble"),
+            snapshot=parse,
+        )
+
     @property
     def sure(self) -> bool:
         """Вид уверенный — как у отказа: вид назван, цитата дословно стоит в ответе, уверенность не

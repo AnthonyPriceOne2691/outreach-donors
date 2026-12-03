@@ -851,10 +851,20 @@
       "complexity": 7,
       "worst": "cmd_keywords:83"
     },
+    "backend/cli/lead_letters.py": {
+      "lines": 199,
+      "complexity": 6,
+      "worst": "_print_preview:164"
+    },
     "backend/cli/lead_redirect.py": {
-      "lines": 233,
+      "lines": 208,
       "complexity": 11,
-      "worst": "look:125"
+      "worst": "look:100"
+    },
+    "backend/cli/lead_waiting.py": {
+      "lines": 65,
+      "complexity": 3,
+      "worst": "waiting:40"
     },
     "backend/cli/letters_queue.py": {
       "lines": 252,
@@ -867,9 +877,9 @@
       "worst": "_report:218"
     },
     "backend/cli/main.py": {
-      "lines": 495,
+      "lines": 499,
       "complexity": 9,
-      "worst": "_print_report:282"
+      "worst": "_print_report:284"
     },
     "backend/cli/model_clients.py": {
       "lines": 41,
@@ -2817,9 +2827,9 @@
       "worst": "—"
     },
     "backend/features/replies/advertiser_reply.py": {
-      "lines": 182,
+      "lines": 196,
       "complexity": 13,
-      "worst": "judged:120"
+      "worst": "judged:134"
     },
     "backend/features/replies/attachment_formats.py": {
       "lines": 482,
@@ -2992,9 +3002,9 @@
       "worst": "candidates:51"
     },
     "backend/features/replies/reply_kind_pass.py": {
-      "lines": 277,
+      "lines": 290,
       "complexity": 7,
-      "worst": "_one:230"
+      "worst": "_one:243"
     },
     "backend/features/replies/repository.py": {
       "lines": 497,

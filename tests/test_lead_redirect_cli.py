@@ -91,6 +91,26 @@ async def test_the_preview_says_what_would_go_and_writes_nothing(session: AsyncS
 
 
 @pytest.mark.usefixtures("backlog")
+async def test_the_printed_preview_names_the_addresses_and_the_line_to_write(
+    session: AsyncSession, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Что видит человек: переписка, адреса, что будет, — и готовая строка для `--write`."""
+    command._print_looks([])
+    assert "переадресация не решалась, нет" in capsys.readouterr().out
+
+    first, reply = await asked(session)
+    command._print_looks(await command.preview(session, await command.waiting(session)))
+
+    said = capsys.readouterr().out
+    assert f"Переписка №{first.thread_id} · " in said
+    assert f"ответ №{reply.id}" in said
+    assert f"адреса в ответе: {PARTNERS}" in said
+    assert f"→ спросит модель, просят ли писать на {PARTNERS}" in said
+    assert "Ответов: 1, к модели пойдёт: 1" in said
+    assert f"outreach lead-redirect --write --threads {first.thread_id}" in said
+
+
+@pytest.mark.usefixtures("backlog")
 async def test_the_preview_says_why_not(session: AsyncSession) -> None:
     await asked(session, "Thanks! Just reply here, or to max@offers.test.")
 
