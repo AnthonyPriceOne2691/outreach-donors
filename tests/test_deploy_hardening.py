@@ -13,7 +13,9 @@
 - контейнеры держали права ядра по умолчанию, база и очередь жили в сети с выходом наружу,
   а образы шли по тегу, который издатель передвигает (аудит 20.11.2026);
 - корень контейнеров был открыт на запись: исполненный в контейнере чужой код дописывал бы
-  бинарь и подменял код до пересоздания (аудит 23.11.2026).
+  бинарь и подменял код до пересоздания (аудит 23.11.2026);
+- дев-компоуз публиковал базу и Redis на всех адресах машины: с выключенным фаерволом macOS
+  дев-базу с паролем из репозитория и Redis без пароля видно из локальной сети (03.12.2026).
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DOCKERFILE = ROOT / "Dockerfile"
 COMPOSE = ROOT / "docker-compose.yml"
 PROD = ROOT / "docker-compose.prod.yml"
+DEV = ROOT / "docker-compose.dev.yml"
 WORKFLOWS = ROOT / ".github" / "workflows"
 LOOPBACK = "127.0.0.1:${WEB_PORT:-8090}:80"
 
@@ -80,6 +83,17 @@ def test_the_screen_is_published_on_loopback_only() -> None:
     assert published == [("web", LOOPBACK)]
     # Боевой файл несёт тег компоуза `!override` — YAML без него не читается.
     assert f'- "{LOOPBACK}"' in PROD.read_text(encoding="utf-8")
+
+
+def test_the_dev_database_and_queue_listen_on_loopback_only() -> None:
+    """Порт без адреса Docker публикует на всех интерфейсах, и фаервол машины его не закрывает."""
+    dev: dict[str, Any] = yaml.safe_load(DEV.read_text(encoding="utf-8"))
+    published = {
+        name: [str(port) for port in service.get("ports") or []]
+        for name, service in dev["services"].items()
+    }
+
+    assert published == {"postgres": ["127.0.0.1:5442:5432"], "redis": ["127.0.0.1:6389:6379"]}
 
 
 def test_api_answers_are_never_cached() -> None:
