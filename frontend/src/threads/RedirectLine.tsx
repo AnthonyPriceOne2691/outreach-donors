@@ -8,12 +8,14 @@
  * держит, поэтому слова — обычным цветом, а пока письмо не ушло — приглушённым.
  */
 
-import { Badge, Group, Text, Tooltip } from '@mantine/core';
+import { Badge, Group, Tooltip } from '@mantine/core';
 
+import { CLARIFY_STEP, REMINDER_STEP } from '../api/leadLetterTypes';
 import { REDIRECT_STEP } from '../api/redirectTypes';
 import type { RedirectCard, RedirectState } from '../api/redirectTypes';
 import type { LetterCard } from '../api/types';
 import { InfoHint } from '../components/InfoHint';
+import { AutoLetterWords } from './AutoLetterWords';
 
 const LABELS: Record<RedirectState, { title: string; color: string }> = {
   checking: { title: 'проверяем', color: 'gray' },
@@ -30,15 +32,20 @@ const PENDING: ReadonlySet<string> = new Set<RedirectState>(['checking', 'waitin
 /** Переадресация жива: письмо на новый адрес — наш ответ на ответ, который этот адрес назвал. */
 const ALIVE: ReadonlySet<string> = new Set<RedirectState>(['checking', 'waiting', 'sent']);
 
+/** Письма лиду без человека — уточнение предложения и напоминание по таймеру (02.12.2026). Идут
+ *  ответом на ответ лида, но это письмо системы, а не наш ответ: человек может ответить и сам. */
+const LEAD_LETTER_STEPS: ReadonlySet<number> = new Set([CLARIFY_STEP, REMINDER_STEP]);
+
 /** Отвечает ли письмо на ответ `replyId` (поле ответа под ним тогда закрыто). Письмо переадресации
  *  диалога — только пока она жива: не дошло или снято — переадресация не состоялась, и отвечать
- *  дальше человеку. `answers_reply_id` у снятого письма сервер оставляет, поэтому судит состояние. */
+ *  дальше человеку. `answers_reply_id` у снятого письма сервер оставляет, поэтому судит состояние.
+ *  Письмо лиду без человека ответом не считается никогда: поле ответа под ответом лида открыто. */
 export function answersReply(
   letter: LetterCard,
   replyId: number,
   redirect: RedirectCard | null | undefined,
 ): boolean {
-  if (letter.answers_reply_id !== replyId) return false;
+  if (letter.answers_reply_id !== replyId || LEAD_LETTER_STEPS.has(letter.step)) return false;
   if (!redirect || letter.step !== REDIRECT_STEP || letter.id !== redirect.letter_id) return true;
   return ALIVE.has(redirect.state);
 }
@@ -59,16 +66,7 @@ export function RedirectLine({ redirect }: Props) {
   const label = redirectLabel(redirect.state);
   return (
     <Group gap={6} wrap="nowrap" align="flex-start" data-redirect={redirect.state}>
-      <Badge variant="light" color={label.color} size="sm" style={{ flexShrink: 0 }}>
-        {label.title}
-      </Badge>
-      <Text
-        size="sm"
-        {...(PENDING.has(redirect.state) ? { c: 'dimmed' } : {})}
-        style={{ overflowWrap: 'anywhere' }}
-      >
-        {redirect.words}
-      </Text>
+      <AutoLetterWords label={label} words={redirect.words} dimmed={PENDING.has(redirect.state)} />
       {redirect.note !== null ? (
         <InfoHint name="Пометка к переадресации" width={280}>
           {redirect.note}

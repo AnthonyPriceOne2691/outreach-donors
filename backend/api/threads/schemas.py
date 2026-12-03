@@ -14,7 +14,7 @@ from backend.api.agent.schemas import DraftCard
 from backend.api.letters.delivery_schemas import DeferralCard
 from backend.api.letters.schemas import Corridor
 from backend.api.sales.handoff_schemas import HandoffCard
-from backend.api.threads.auto_letters import RedirectCard
+from backend.api.threads.auto_letters import LeadLetterCard, RedirectCard
 from backend.features.agent.drafts import ShownDraft
 from backend.features.core.domain import MessageStatus, ReplyKind, Stage
 from backend.features.core.models.attachment import ReplyAttachmentModel
@@ -34,6 +34,7 @@ from backend.features.outreach.threads import (
     superseded_by,
 )
 from backend.features.replies.html_text import readable
+from backend.features.replies.lead_letter_shown import Shown as LeadShown
 from backend.features.replies.quoting import written_by_hand
 from backend.features.replies.redirect_shown import Shown
 
@@ -84,9 +85,13 @@ class ThreadCard(BaseModel):
     currency: str | None
     #: Переадресация в диалоге рекламодателя. Пусто — ответ другого адреса не называл.
     redirect: RedirectCard | None = None
+    #: Письмо лиду без человека: уточнение или таймер. Пусто — лид не парковали.
+    lead_letter: LeadLetterCard | None = None
 
     @classmethod
-    def of(cls, row: ThreadRow, redirect: Shown | None = None) -> ThreadCard:
+    def of(
+        cls, row: ThreadRow, redirect: Shown | None = None, lead_letter: LeadShown | None = None
+    ) -> ThreadCard:
         return cls(
             id=row.thread.id,
             host=row.host,
@@ -102,6 +107,7 @@ class ThreadCard(BaseModel):
             price_grey=row.summary.price_grey,
             currency=row.summary.currency,
             redirect=RedirectCard.of(redirect),
+            lead_letter=LeadLetterCard.of(lead_letter),
         )
 
 
