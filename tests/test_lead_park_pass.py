@@ -3,9 +3,9 @@
 
 Ответ рекламодателя принимает приём, вид называет подставная модель, проход вида ответа паркует лид:
 строка `lead_letters` и метка модели — тем же коммитом, что снимок. Проверяется каждое условие: оба
-вида паркуют, ранние ждущие ответы — той же меткой; повтор прохода строку не удваивает; выключенный
-рубильник, закрытый текст, неуверенный вид и старый ответ — не паркуют, ответ ждёт человека; ответ
-не последний с сайта и решение в диалоге — тоже; после уточнения — ничего (отказ — в отказ), после
+вида паркуют; повтор прохода строку не удваивает; выключенный рубильник, закрытый текст, неуверенный
+вид и старый ответ — не паркуют, ответ ждёт человека; ответ не последний с сайта, решение в диалоге и
+ранний ждущий ответ — тоже, и ранний ответ не прячется; после уточнения — ничего (отказ — в отказ), после
 таймера уточнение можно, второго таймера нет. И сквозной путь: припаркован — проход строк отправил
 письмо; ответ с сайта снял таймер, и лид снова ждёт человека.
 
@@ -196,23 +196,6 @@ class TestTheLeadIsParked:
         assert reply.thread_id is not None
         assert await state(session, reply.thread_id) is ThreadState.LEAD_TIMER
 
-    async def test_the_earlier_waiting_answer_gets_the_same_mark(
-        self, session: AsyncSession
-    ) -> None:
-        first = await answered(session, QUESTION)
-        last = await answered(
-            session, THEIR_PRICE, first=await first_of(session, first), at=NOW + timedelta(hours=1)
-        )
-
-        passed = await kind_pass(session, now=NOW + timedelta(hours=1))
-
-        assert (passed.read, passed.parked) == (2, 1)
-        [row] = await rows(session)
-        assert row.reply_id == last.id
-        first = await fresh(session, first)
-        assert (first.reviewed_by, first.decision) == (MODEL_BY, ReplyDecision.CLARIFIED)
-        assert held_of(first) == (None, None)  # «другое» к письму не ведёт
-
     async def test_a_repeated_pass_keeps_one_row(self, session: AsyncSession) -> None:
         await answered(session, THEIR_PRICE)
         model = Model(kinds())
@@ -302,6 +285,25 @@ class TestTheLeadWaitsForAHuman:
         assert why is not None
         assert why.startswith("с того же сайта ответили")
         assert (first.reviewed_at, later.reviewed_at) == (None, None)
+
+    @pytest.mark.parametrize("text", [THEIR_PRICE, LATER_TEXT])
+    async def test_an_earlier_waiting_answer_keeps_the_dialog_with_a_human(
+        self, session: AsyncSession, text: str
+    ) -> None:
+        """Вопрос, заданный до прайса или «позже», письмо системы не прячет: парковки нет, оба
+        ответа ждут человека (03.12.2026)."""
+        first = await answered(session, QUESTION)
+        last = await answered(
+            session, text, first=await first_of(session, first), at=NOW + timedelta(hours=1)
+        )
+
+        passed = await kind_pass(session, now=NOW + timedelta(hours=1))
+
+        assert (passed.read, passed.parked) == (2, 0)
+        await waits(session, last, reply_kind_pass.EARLIER)
+        first = await fresh(session, first)
+        assert (first.reviewed_by, first.reviewed_at, first.decision) == (None, None, None)
+        assert held_of(first) == (None, None)  # «другое» к письму не ведёт
 
     async def test_a_lead_a_human_decided_is_not_parked(self, session: AsyncSession) -> None:
         first = await answered(session, QUESTION)
