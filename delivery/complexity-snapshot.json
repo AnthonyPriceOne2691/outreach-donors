@@ -851,10 +851,20 @@
       "complexity": 7,
       "worst": "cmd_keywords:83"
     },
+    "backend/cli/lead_letters.py": {
+      "lines": 199,
+      "complexity": 6,
+      "worst": "_print_preview:164"
+    },
     "backend/cli/lead_redirect.py": {
-      "lines": 233,
+      "lines": 208,
       "complexity": 11,
-      "worst": "look:125"
+      "worst": "look:100"
+    },
+    "backend/cli/lead_waiting.py": {
+      "lines": 65,
+      "complexity": 3,
+      "worst": "waiting:40"
     },
     "backend/cli/letters_queue.py": {
       "lines": 252,
@@ -867,9 +877,9 @@
       "worst": "_report:218"
     },
     "backend/cli/main.py": {
-      "lines": 495,
+      "lines": 499,
       "complexity": 9,
-      "worst": "_print_report:282"
+      "worst": "_print_report:284"
     },
     "backend/cli/model_clients.py": {
       "lines": 41,
@@ -2402,9 +2412,9 @@
       "worst": "sender_domain:62"
     },
     "backend/features/letters/lead_letter.py": {
-      "lines": 109,
+      "lines": 114,
       "complexity": 4,
-      "worst": "subject_of:76"
+      "worst": "subject_of:81"
     },
     "backend/features/letters/lead_letter_held.py": {
       "lines": 182,
@@ -2817,9 +2827,9 @@
       "worst": "—"
     },
     "backend/features/replies/advertiser_reply.py": {
-      "lines": 174,
+      "lines": 196,
       "complexity": 13,
-      "worst": "judged:112"
+      "worst": "judged:134"
     },
     "backend/features/replies/attachment_formats.py": {
       "lines": 482,
@@ -2907,9 +2917,9 @@
       "worst": "words_of:99"
     },
     "backend/features/replies/lead_park.py": {
-      "lines": 107,
+      "lines": 156,
       "complexity": 4,
-      "worst": "lift:81"
+      "worst": "lift:130"
     },
     "backend/features/replies/lead_redirect.py": {
       "lines": 222,
@@ -2917,9 +2927,9 @@
       "worst": "held:147"
     },
     "backend/features/replies/lead_refusal.py": {
-      "lines": 99,
+      "lines": 106,
       "complexity": 5,
-      "worst": "lift_model_marks:74"
+      "worst": "lift_model_marks:81"
     },
     "backend/features/replies/mime.py": {
       "lines": 432,
@@ -2992,9 +3002,9 @@
       "worst": "candidates:51"
     },
     "backend/features/replies/reply_kind_pass.py": {
-      "lines": 174,
+      "lines": 290,
       "complexity": 7,
-      "worst": "_one:131"
+      "worst": "_one:243"
     },
     "backend/features/replies/repository.py": {
       "lines": 497,
@@ -4457,7 +4467,7 @@
       "worst": "redirect_pass:36"
     },
     "backend/workers/reply_kind_jobs.py": {
-      "lines": 52,
+      "lines": 54,
       "complexity": 3,
       "worst": "run_pass:24"
     },

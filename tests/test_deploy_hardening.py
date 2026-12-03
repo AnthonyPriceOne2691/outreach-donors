@@ -13,7 +13,9 @@
 - контейнеры держали права ядра по умолчанию, база и очередь жили в сети с выходом наружу,
   а образы шли по тегу, который издатель передвигает (аудит 20.11.2026);
 - корень контейнеров был открыт на запись: исполненный в контейнере чужой код дописывал бы
-  бинарь и подменял код до пересоздания (аудит 23.11.2026).
+  бинарь и подменял код до пересоздания (аудит 23.11.2026);
+- дев-компоуз публиковал базу и Redis на всех адресах машины: с выключенным фаерволом macOS
+  дев-базу с паролем из репозитория и Redis без пароля видно из локальной сети (03.12.2026).
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DOCKERFILE = ROOT / "Dockerfile"
 COMPOSE = ROOT / "docker-compose.yml"
 PROD = ROOT / "docker-compose.prod.yml"
+DEV = ROOT / "docker-compose.dev.yml"
 WORKFLOWS = ROOT / ".github" / "workflows"
 LOOPBACK = "127.0.0.1:${WEB_PORT:-8090}:80"
 
@@ -80,6 +83,17 @@ def test_the_screen_is_published_on_loopback_only() -> None:
     assert published == [("web", LOOPBACK)]
     # Боевой файл несёт тег компоуза `!override` — YAML без него не читается.
     assert f'- "{LOOPBACK}"' in PROD.read_text(encoding="utf-8")
+
+
+def test_the_dev_database_and_queue_listen_on_loopback_only() -> None:
+    """Порт без адреса Docker публикует на всех интерфейсах, и фаервол машины его не закрывает."""
+    dev: dict[str, Any] = yaml.safe_load(DEV.read_text(encoding="utf-8"))
+    published = {
+        name: [str(port) for port in service.get("ports") or []]
+        for name, service in dev["services"].items()
+    }
+
+    assert published == {"postgres": ["127.0.0.1:5442:5432"], "redis": ["127.0.0.1:6389:6379"]}
 
 
 def test_api_answers_are_never_cached() -> None:
@@ -234,9 +248,9 @@ def _bytes(size: str) -> int:
     return int(found.group(1)) * _UNITS[found.group(2)]
 
 
-def _prod_memory() -> dict[str, int]:
-    """`mem_limit` сервисов из боевого файла; тег `!override` читается как обычное значение.
-    Свой загрузчик — наследник безопасного: общий `SafeLoader` остаётся без тега."""
+def _prod() -> dict[str, Any]:
+    """Боевой файл; тег `!override` читается как обычное значение. Свой загрузчик — наследник
+    безопасного: общий `SafeLoader` остаётся без тега."""
     loader: Any = type("ComposeLoader", (yaml.SafeLoader,), {})
 
     def _plain(own: Any, node: Any) -> Any:
@@ -247,8 +261,13 @@ def _prod_memory() -> dict[str, int]:
         return own.construct_scalar(node)
 
     loader.add_constructor("!override", _plain)
-    prod = yaml.load(PROD.read_text(encoding="utf-8"), Loader=loader)
-    return {name: _bytes(str(spec["mem_limit"])) for name, spec in prod["services"].items()}
+    loaded: dict[str, Any] = yaml.load(PROD.read_text(encoding="utf-8"), Loader=loader)
+    return loaded
+
+
+def _prod_memory() -> dict[str, int]:
+    """`mem_limit` сервисов из боевого файла."""
+    return {name: _bytes(str(spec["mem_limit"])) for name, spec in _prod()["services"].items()}
 
 
 def test_every_container_root_is_read_only() -> None:
@@ -285,6 +304,31 @@ def test_tmpfs_fits_into_the_memory_limit() -> None:
         assert name in memory, f"{name}: нет mem_limit в боевом файле — tmpfs не с чем сверить"
         total = sum(_bytes(options.get("size", "")) for options in _tmpfs(service).values())
         assert total < memory[name], f"{name}: tmpfs {total} при лимите {memory[name]}"
+
+
+#: Общая память базы в бою (03.12.2026): у Docker по умолчанию 64 МБ, и ночной разбор падал на
+#: «could not resize shared memory segment … No space left on device». Ниже этого — снова впритык.
+DB_SHM_FLOOR = 256 << 20
+
+
+def _shared_buffers(command: str) -> int:
+    found = re.search(r"shared_buffers=(\d+)([kmg])b\b", command.lower())
+    assert found is not None, "у базы в боевом файле нет shared_buffers"
+    return int(found.group(1)) * _UNITS[found.group(2)]
+
+
+def test_the_database_has_shared_memory_for_parallel_queries() -> None:
+    """Сегменты параллельных запросов Postgres живут в /dev/shm: у базы в бою своя общая память
+    (`shm_size`) с запасом против умолчания Docker — и вместе с буферами и tmpfs меньше её
+    `mem_limit`: /dev/shm — тоже память контейнера, и забитая она даёт отказ запроса «нет места»,
+    а не убийство процесса базы по памяти."""
+    spec = _prod()["services"]["postgres"]
+    shm = _bytes(str(spec.get("shm_size", "64m")))
+    places = _tmpfs(_compose()["services"]["postgres"]).values()
+    held = shm + _shared_buffers(str(spec["command"])) + sum(_bytes(o["size"]) for o in places)
+
+    assert shm >= DB_SHM_FLOOR, f"postgres: /dev/shm {shm} — ночные запросы в него не влезают"
+    assert held < _prod_memory()["postgres"], f"postgres: общая память {held} не в mem_limit"
 
 
 def test_nginx_temp_files_fit_into_its_tmpfs() -> None:

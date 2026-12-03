@@ -4,8 +4,9 @@
 ответил человек, они не знают: «спасибо, нам не интересно» ждало человека, а снять его можно было
 только кнопкой «В отказ» (`lead_refusal.py`). Виды — те, по которым у ответа своё продолжение:
 отказ, вопрос о нашей цене или сути предложения, «позже», их прайс (не поняли, что мы предлагаем),
-переадресация, интерес, другое. Действует пока только отказ (`refuses`); остальные — метка для
-человека и основа следующих шагов.
+переадресация, интерес, другое. Действуют отказ (`refuses`) и, с 02.12.2026, их прайс и «позже»:
+уверенный вид (`sure`) паркует лид — ему пишет система (`reply_kind_pass`, `lead_park.py`);
+остальные — метка для человека и основа следующих шагов.
 
 **Путь — как у переадресации (`redirect_ask.py`).** Тот же провайдер и запрос (`shared/llm.post_chat`),
 строгая форма JSON, ответ обёрнут как недоверенные данные, адреса и известные имена спрятаны метками
@@ -99,6 +100,27 @@ class Read:
     tokens: int = 0
     #: Ответ модели с версией подсказки и моделью.
     snapshot: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def of_snapshot(cls, parse: dict[str, Any]) -> Read:
+        """Что модель сказала об ответе — из снимка прохода (`ReplyModel.model_parse`), без нового
+        вызова: дословная цитата лежит в снимке, только если стояла в ответе (`judged`)."""
+        raw = str(parse.get("kind") or "")
+        quote = parse.get("quote")
+        return cls(
+            kind=Kind(raw) if raw in Kind.__members__.values() else None,
+            quote=quote if isinstance(quote, str) and quote.strip() else None,
+            confidence=_confidence(parse.get("confidence")),
+            trouble=parse.get("trouble"),
+            snapshot=parse,
+        )
+
+    @property
+    def sure(self) -> bool:
+        """Вид уверенный — как у отказа: вид назван, цитата дословно стоит в ответе, уверенность не
+        ниже `REFUSE_CONFIDENCE`. Лид паркует только уверенный вид: письмо системы вместо человека."""
+        found = self.kind is not None and self.quote is not None
+        return found and self.confidence >= REFUSE_CONFIDENCE
 
 
 def _confidence(raw: Any) -> float:

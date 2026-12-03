@@ -40,10 +40,12 @@ async def run_pass() -> None:
         finally:
             await client.aclose()
         logger.info(
-            "вид ответа: прочитано %s, в отказ %s, отказ не поставлен %s, спросить снова %s",
+            "вид ответа: прочитано %s, в отказ %s, отказ не поставлен %s, припарковано %s, "
+            "спросить снова %s",
             passed.read,
             passed.refused,
             passed.held,
+            passed.parked,
             passed.retry,
             extra={"stopped": passed.stopped},
         )

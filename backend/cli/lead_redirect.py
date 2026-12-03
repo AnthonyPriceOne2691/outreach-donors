@@ -26,14 +26,15 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import exists, select
+from sqlalchemy import exists
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+from backend.cli import lead_waiting
+from backend.cli.lead_waiting import Waiting
 from backend.config import storage
 from backend.config.startup_checks import check_storage
-from backend.features.core.domain import ReplyKind, Stage
-from backend.features.core.models.domain import DomainModel
-from backend.features.core.models.outreach import CampaignModel, ReplyModel, ThreadModel
+from backend.features.core.domain import Stage
+from backend.features.core.models.outreach import ReplyModel
 from backend.features.core.models.redirect import LeadRedirectModel
 from backend.features.letters import redirect_send
 from backend.features.letters.redirect_letter import (
@@ -66,49 +67,23 @@ def add_parser(sub: argparse._SubParsersAction) -> None:  # type: ignore[type-ar
         help="переадресация по диалогам рекламодателей, ждущим человека: предпросмотр, "
         "с --write — разбор моделью и отправка",
     )
-    command.add_argument("--threads", default="", help="номера переписок через запятую")
-    command.add_argument("--all", action="store_true", help="все ждущие переписки (с --write)")
-    command.add_argument(
-        "--write",
-        action="store_true",
-        help="разобрать моделью и отправить; без него — только предпросмотр, ничего не пишет",
+    lead_waiting.add_arguments(
+        command,
+        write="разобрать моделью и отправить; без него — только предпросмотр, ничего не пишет",
+        limit=PREVIEW_LIMIT,
     )
-    command.add_argument(
-        "--limit", type=int, default=PREVIEW_LIMIT, help="сколько ответов взять за раз"
-    )
-
-
-@dataclass(frozen=True, slots=True)
-class Waiting:
-    """Ответ человека рекламодателю, ждущий человека, по которому переадресация не решалась."""
-
-    reply: ReplyModel
-    thread_id: int
-    host: str
 
 
 async def waiting(
     session: AsyncSession, thread_ids: Sequence[int] = (), *, limit: int = PREVIEW_LIMIT
 ) -> list[Waiting]:
-    """Ждущие ответы — переписок `thread_ids` или все, по переписке и времени прихода."""
-    statement = (
-        select(ReplyModel, ThreadModel.id, DomainModel.host)
-        .join(ThreadModel, ThreadModel.id == ReplyModel.thread_id)
-        .join(CampaignModel, CampaignModel.id == ThreadModel.campaign_id)
-        .join(DomainModel, DomainModel.id == ThreadModel.domain_id)
-        .where(
-            CampaignModel.stage == Stage.ADVERTISERS,
-            ReplyModel.kind == ReplyKind.HUMAN,
-            ReplyModel.reviewed_at.is_(None),
-            ~exists().where(LeadRedirectModel.reply_id == ReplyModel.id),
-        )
-        .order_by(ThreadModel.id, ReplyModel.created_at, ReplyModel.id)
-        .limit(limit)
+    """Ждущие ответы, по которым переадресация не решалась, — переписок `thread_ids` или все."""
+    return await lead_waiting.waiting(
+        session,
+        ~exists().where(LeadRedirectModel.reply_id == ReplyModel.id),
+        thread_ids=thread_ids,
+        limit=limit,
     )
-    if thread_ids:
-        statement = statement.where(ThreadModel.id.in_(list(thread_ids)))
-    rows = (await session.execute(statement)).tuples().all()
-    return [Waiting(reply=reply, thread_id=thread, host=host) for reply, thread, host in rows]
 
 
 @dataclass(frozen=True, slots=True)

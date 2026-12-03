@@ -208,7 +208,8 @@ class TestRefuse:
 
 
 def park(reply: ReplyModel, decision: ReplyDecision) -> None:
-    """Решение модели прямо в базе — парковку (`clarified`, `timer`) код ещё не ставит."""
+    """Решение модели прямо в базе: тест о кнопках, а парковку ставит проход вида ответа
+    (`lead_park.park`, `test_lead_park_pass.py`)."""
     reply.reviewed_by, reply.reviewed_at, reply.decision = lead_refusal.MODEL_BY, NOW, decision
 
 
