@@ -279,7 +279,7 @@ class TestChecksBelieveTheFile:
         assert not [note for note in found.notes if "не встречается" in note]
         snapshot = found.snapshot()
         assert snapshot["attachments"] == ["price.xlsx"]
-        assert snapshot["prompt_version"] == PROMPT_VERSION == "reply-parse-v7-attachments"
+        assert snapshot["prompt_version"] == PROMPT_VERSION == "reply-parse-v8-declines"
 
     async def test_without_the_file_the_same_price_is_a_fabrication(self) -> None:
         """Проверка не ослабла: числа нет ни в письме, ни в файлах — выдумка."""
