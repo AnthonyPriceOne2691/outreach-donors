@@ -51,7 +51,6 @@ x-backend-env: &backend-env
   SERP_PASSWORD: ${SERP_PASSWORD:-}
   SERP_SANDBOX: ${SERP_SANDBOX:-true}
   LLM_API_KEY: ${LLM_API_KEY:-}
-  LLM_LETTERS_MODEL: ${LLM_LETTERS_MODEL:-gpt-5}
   CONTACTS_HUNTER_API_KEY: ${CONTACTS_HUNTER_API_KEY:-}
   # Умолчание `null` намеренно: транспорт, который ничего не шлёт,
   # безопаснее забытой настройки, которая шлёт по-настоящему.

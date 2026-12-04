@@ -1,12 +1,18 @@
 """Модель: ключ, выбор модели и потолки.
 
-**Генерация ключей идёт на сильной модели, и это замерено, а не выбрано
+**Генерация ключей идёт не на дешёвой модели, и это замерено, а не выбрано
 по вкусу.** Слабые дают общие фразы вместо местных терминов: выдача
 по ним ловит глобальные сайты, а наше правило региона их отсеивает —
 и прогон приносит мало местных доноров. Наш замер на одном рынке:
-четвёрка и мини-версии дают либо примесь английского, либо шаблон
+четвёрка и мини-версия пятой дают либо примесь английского, либо шаблон
 «новости в таком-то месте», который дедуп выбрасывает как почти
 одинаковые фразы.
+
+**Умолчания моделей — шестое семейство.** 11.12.2026 провайдер снимает
+`gpt-5` и `gpt-5-mini`, и умолчание на них отказывало бы на каждом вызове
+там, где строки `.env` нет: новая установка, разовый запуск. Ступени:
+sol — сильная, terra — средняя, luna — дешёвая; ступень каждой строки —
+по её замеру.
 
 Дорого это не выходит: пул генерируется редко и кэшируется, а платится
 потом за выдачу — она дороже генерации на порядки.
@@ -29,15 +35,15 @@ class _Llm(DomainSettings):
     # дороже обычного (замер 17.11.2026: ответы gpt-5* — `priority`, GPT-6 — `fast`). Наши
     # вызовы фоновые, скорость Fast им не нужна. Пусто — не слать, как было до 17.11.
     service_tier: str = Field(default="default", validation_alias="LLM_SERVICE_TIER")
-    # Модель генерации. Не ниже пятой: проверено замером.
-    keygen_model: str = Field(default="gpt-5", validation_alias="LLM_KEYGEN_MODEL")
+    # Модель генерации. Не дешёвая ступень: проверено замером.
+    keygen_model: str = Field(default="gpt-6.1-terra", validation_alias="LLM_KEYGEN_MODEL")
     # Модель проверки набора. Здесь дешёвая уместна.
-    judge_model: str = Field(default="gpt-5-mini", validation_alias="LLM_JUDGE_MODEL")
-    # Модель уникализации письма. Та же причина, что у генерации ключей:
-    # слабая примешивает чужой язык и сваливается в шаблон, а письмо,
-    # похожее на тысячу других, — это и есть то, от чего уникализация
-    # защищает.
-    letters_model: str = Field(default="gpt-5", validation_alias="LLM_LETTERS_MODEL")
+    judge_model: str = Field(default="gpt-6-luna", validation_alias="LLM_JUDGE_MODEL")
+    # Модель уникализации письма. Слабая примешивает чужой язык и сваливается
+    # в шаблон, а письмо, похожее на тысячу других, — это и есть то, от чего
+    # уникализация защищает. Дешёвая ступень шестого семейства этим не грешит —
+    # проверено замером переписанных писем.
+    letters_model: str = Field(default="gpt-6-luna", validation_alias="LLM_LETTERS_MODEL")
     # Модели разбора цены из ответа донора (`features/replies/extract.py`) и переадресации лида
     # (`features/replies/redirect_ask.py`). Пусто — модель писем, как было: до этих строк одна
     # `LLM_LETTERS_MODEL` переключала и откатывала три функции разом, а замер у каждой свой.
@@ -47,44 +53,45 @@ class _Llm(DomainSettings):
     # форма, а не текст, — сразу шестое семейство, замер — на ответах людей рекламодателям.
     reply_kind_model: str = Field(default="gpt-6-luna", validation_alias="LLM_REPLY_KIND_MODEL")
     # Модель агента переписки: письмо живому собеседнику, и слабая модель
-    # пишет его шаблонно и путает языки — та же причина, что у уникализации.
-    agent_model: str = Field(default="gpt-5", validation_alias="LLM_AGENT_MODEL")
+    # пишет его шаблонно и путает языки — поэтому средняя ступень, не дешёвая.
+    agent_model: str = Field(default="gpt-6.1-terra", validation_alias="LLM_AGENT_MODEL")
     # Модель вида ответа лида продаж (`features/sales/reply_kind.py`): от вида
-    # зависит, позвонят ли человеку и закроют ли его адрес, — та же, что у
-    # разбора цены, пока замер на наборе не скажет, что дешёвая не хуже.
-    sales_classify_model: str = Field(default="gpt-5", validation_alias="LLM_SALES_CLASSIFY_MODEL")
-    # Модели агента продаж (`features/sales/agent/`), по одной на вызов: черновик —
-    # сильная, письмо живому человеку, как у агента переписки; ситуация письма и
-    # судья черновика — дешёвая: метка и строгая форма, а не текст. Не замерено —
-    # меряет прогон на накопленных ответах (`scripts/sales_replay.py`).
-    sales_draft_model: str = Field(default="gpt-5", validation_alias="LLM_SALES_DRAFT_MODEL")
-    sales_situation_model: str = Field(
-        default="gpt-5-mini", validation_alias="LLM_SALES_SITUATION_MODEL"
+    # зависит, позвонят ли человеку и закроют ли его адрес, — сильная ступень.
+    sales_classify_model: str = Field(
+        default="gpt-6.1-sol", validation_alias="LLM_SALES_CLASSIFY_MODEL"
     )
-    sales_judge_model: str = Field(default="gpt-5-mini", validation_alias="LLM_SALES_JUDGE_MODEL")
+    # Модели агента продаж (`features/sales/agent/`), по одной на вызов: черновик —
+    # средняя ступень, письмо живому человеку, как у агента переписки; ситуация письма и
+    # судья черновика — дешёвая: метка и строгая форма, а не текст. Меряет прогон на
+    # накопленных ответах (`scripts/sales_replay.py`).
+    sales_draft_model: str = Field(
+        default="gpt-6.1-terra", validation_alias="LLM_SALES_DRAFT_MODEL"
+    )
+    sales_situation_model: str = Field(
+        default="gpt-6-luna", validation_alias="LLM_SALES_SITUATION_MODEL"
+    )
+    sales_judge_model: str = Field(default="gpt-6-luna", validation_alias="LLM_SALES_JUDGE_MODEL")
     # Судья сегмента сбора базы продаж (`features/sales/segment_judge.py`): дешёвая, как
     # судья площадки, — прочитать текст сайта и назвать, подходит ли он под сегмент, и
-    # процитировать. Не замерено — меряет eval на наборе (`scripts/eval_sales_segment.py`).
+    # процитировать. Точность меряет eval на наборе (`scripts/eval_sales_segment.py`).
     sales_segment_model: str = Field(
-        default="gpt-5-mini", validation_alias="LLM_SALES_SEGMENT_MODEL"
+        default="gpt-6-luna", validation_alias="LLM_SALES_SEGMENT_MODEL"
     )
     # Судья рекламодателей (`features/crawl/judge*.py`): дешёвая, как судья площадки, — прочесть
-    # абзац со ссылкой и главную домена, назвать факты и процитировать; совет ставит код. Не замерено —
+    # абзац со ссылкой и главную домена, назвать факты и процитировать; совет ставит код. Точность
     # меряет eval на наборе (`scripts/eval_advertiser_judge.py`).
     advertiser_judge_model: str = Field(
-        default="gpt-5-mini", validation_alias="LLM_ADVERTISER_JUDGE_MODEL"
+        default="gpt-6-luna", validation_alias="LLM_ADVERTISER_JUDGE_MODEL"
     )
     # Второй круг судьи рекламодателей (`features/crawl/judge_second.py`): «не понять» первой модели
-    # перепроверяет более сильная — тот же текст, та же подсказка и таблица правил; её исход
+    # перепроверяет сильная ступень — тот же текст, та же подсказка и таблица правил; её исход
     # принимается в осторожном режиме (`judge_rules.SECOND_CAUTIOUS`). Пусто — второго круга нет.
-    # Включён словом владельца 11.11.2026 («второй круг в осторожном — да»): модель замера на
-    # стенде того же дня — gpt-5.
     advertiser_judge_second_model: str = Field(
-        default="gpt-5", validation_alias="LLM_ADVERTISER_JUDGE_SECOND_MODEL"
+        default="gpt-6.1-sol", validation_alias="LLM_ADVERTISER_JUDGE_SECOND_MODEL"
     )
     # Тематика сайта (`features/topics/`): дешёвая, как у судьи площадки — выбрать тему
     # из списка по тексту сайта. Точность меряет eval на наборе (`scripts/eval_topic.py`).
-    topic_model: str = Field(default="gpt-5-mini", validation_alias="LLM_TOPIC_MODEL")
+    topic_model: str = Field(default="gpt-6-luna", validation_alias="LLM_TOPIC_MODEL")
     timeout_s: float = Field(default=180.0, validation_alias="LLM_TIMEOUT_S")
     # Фраз за один вызов. Больше — растёт доля почти одинаковых, а ответ
     # обрывается на середине токенного лимита.

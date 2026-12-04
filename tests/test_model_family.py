@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Callable
@@ -66,6 +67,52 @@ def test_every_default_model_reasons() -> None:
         defaults
     )
     assert [name for name, model in defaults.items() if not is_reasoning(model)] == []
+
+
+#: Модели, которые провайдер снимает 11.12.2026.
+RETIRED = ("gpt-5", "gpt-5-mini")
+#: Строка модели в образце окружения: `LLM_…_MODEL=значение`.
+MODEL_LINE = re.compile(r"^(LLM_[A-Z_]+_MODEL)=(.*)$", re.MULTILINE)
+
+
+def _code_defaults() -> dict[str, str]:
+    """Умолчания моделей из кода: переменная окружения → модель (пусто — «как у писем»)."""
+    return {
+        str(field.validation_alias): str(field.default)
+        for name, field in llm_cfg._Llm.model_fields.items()
+        if name.endswith("_model")
+    }
+
+
+def test_no_default_is_a_retired_model() -> None:
+    """Умолчание на снятой модели — отказ провайдера на каждом вызове там, где строки `.env` нет:
+    новая установка, разовый запуск, `.env` без этой строки."""
+    defaults = _code_defaults()
+
+    assert len(defaults) >= 15
+    assert {env: model for env, model in defaults.items() if model in RETIRED} == {}
+
+
+def test_the_sample_env_names_the_code_defaults() -> None:
+    """Образец `.env.example` называет те же модели, что умолчания кода: из него собирают `.env`
+    развёртывания, и расхождение вернуло бы снятую модель строкой, которую никто не выбирал."""
+    sample = dict(MODEL_LINE.findall((ROOT / ".env.example").read_text(encoding="utf-8")))
+    defaults = _code_defaults()
+
+    assert len(sample) >= 14
+    assert {env: model for env, model in sample.items() if defaults.get(env) != model} == {}
+
+
+def test_compose_does_not_set_a_model_over_env() -> None:
+    """Компоуз не задаёт модель поверх `.env`: его `${…:-…}` — второе умолчание, сильнее кода, и
+    смена умолчания в коде до контейнеров без строки `.env` не доезжала бы."""
+    found = {
+        path.name: re.findall(r"LLM_[A-Z_]+_MODEL", path.read_text(encoding="utf-8"))
+        for path in sorted(ROOT.glob("docker-compose*.yml"))
+    }
+
+    assert "docker-compose.yml" in found
+    assert {name: models for name, models in found.items() if models} == {}
 
 
 # --- усилие рассуждения ----------------------------------------------------------------------------
