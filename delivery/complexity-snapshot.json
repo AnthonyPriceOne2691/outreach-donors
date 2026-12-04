@@ -1032,9 +1032,9 @@
       "worst": "—"
     },
     "backend/config/llm.py": {
-      "lines": 188,
+      "lines": 195,
       "complexity": 2,
-      "worst": "_unset_if_empty:121"
+      "worst": "_unset_if_empty:128"
     },
     "backend/config/observability.py": {
       "lines": 26,
