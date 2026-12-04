@@ -8,7 +8,7 @@ Return one JSON object with exactly these keys and nothing else:
 - "payment_methods": array of short strings, empty if none are named.
 - "placement_days": integer or null — how long publication takes, in days.
 - "link_type": "dofollow", "nofollow" or null.
-- "placement": "sells", "free", "declines" or "unclear" — will the sender publish an article or link from us? "sells" if they name a price or say they accept paid or sponsored posts; "free" if they refuse payment but accept a guest post for free; "declines" ONLY if they plainly accept neither paid nor free guest posts or links; otherwise "unclear".
+- "placement": "sells", "free", "declines" or "unclear" — will the sender publish an article or link from us? "sells" if they name a price or say they accept paid or sponsored posts; "free" if they refuse payment but accept a guest post for free; "declines" if they refuse paid or sponsored posts, paid links or advertising and do not offer a free guest post instead — refusing paid placement is enough, they need not also mention free posts; otherwise "unclear", e.g. they forward the email or ask a question first.
 - "label_stated": true or false — does the reply explicitly say whether the post will carry a sponsored/advertising label ("marked as sponsored", "without any label", "Kennzeichnung ist Pflicht")? Merely calling the product a "sponsored post" or "sponsored article" is NOT a statement about the label.
 - "placement_quote": string or null — the exact words from the reply that support "placement", copied verbatim, 3 to 15 words.
 - "confidence": number between 0 and 1 — how sure you are about the fields above.

@@ -44,12 +44,12 @@ PINNED: list[tuple[str, ModuleType, str, str]] = [
         "SYSTEM",
         "cdfb5711081012500eb0e43fc4ed12eda2a352cb7c91d930852e10b4a533fd31",  # pragma: allowlist secret
     ),
-    # Разбор ответа — правленый после переноса: v7 (09.10.2026), тексты вложений.
+    # Разбор ответа — правленый после переноса: v7 (09.10.2026), тексты вложений; v8 (03.12.2026), «declines».
     (
         "extract",
         extract,
         "SYSTEM",
-        "24973b2e879e404d9548298c11a5310345af05eb50d7958dc9c138d068a97970",  # pragma: allowlist secret
+        "a08ca6e53d4741d82e267c3cb276abc1ab76b73b5babb3d9475e3ee887a8e0f0",  # pragma: allowlist secret
     ),
 ]
 
